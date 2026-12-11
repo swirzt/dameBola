@@ -1,0 +1,453 @@
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { WebSocketServer, WebSocket } from "ws";
+import {
+  DEFAULT_ROOM,
+  DEFAULT_SERVER_PORT,
+  PROTOCOL_VERSION,
+  Peer,
+  ServerToClientMessage,
+  isRecord,
+  safeJsonParse,
+  sanitizeMessage,
+  sanitizeName,
+  sanitizeRoom,
+} from "@damebola/shared";
+
+export interface DameBolaServerOptions {
+  port?: number;
+  host?: string;
+  token?: string;
+  heartbeatIntervalMs?: number;
+  maxBuzzPerWindow?: number;
+  buzzWindowMs?: number;
+  logger?: (msg: string) => void;
+}
+
+interface ConnectedClient {
+  ws: WebSocket;
+  id: string;
+  name: string;
+  room: string;
+  joined: boolean;
+  alive: boolean;
+  lastSeen: number;
+  buzzTimestamps: number[];
+}
+
+export class DameBolaServer {
+  private readonly host: string;
+  private readonly requestedPort: number;
+  private readonly token: string;
+  private readonly heartbeatIntervalMs: number;
+  private readonly maxBuzzPerWindow: number;
+  private readonly buzzWindowMs: number;
+  private readonly log: (msg: string) => void;
+
+  private httpServer: http.Server | null = null;
+  private wss: WebSocketServer | null = null;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private readonly clients = new Map<WebSocket, ConnectedClient>();
+  private startedAt = Date.now();
+
+  constructor(options: DameBolaServerOptions = {}) {
+    this.host = options.host ?? "0.0.0.0";
+    this.requestedPort = options.port ?? DEFAULT_SERVER_PORT;
+    this.token = (options.token ?? "").trim();
+    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
+    this.maxBuzzPerWindow = options.maxBuzzPerWindow ?? 15;
+    this.buzzWindowMs = options.buzzWindowMs ?? 10_000;
+    this.log = options.logger ?? ((msg) => console.log(`[damebola-server] ${msg}`));
+  }
+
+  getPort(): number {
+    const addr = this.httpServer?.address();
+    if (addr && typeof addr === "object") {
+      return addr.port;
+    }
+    return this.requestedPort;
+  }
+
+  getStats(): { clients: number; rooms: number; uptimeSeconds: number } {
+    const rooms = new Set<string>();
+    let joinedCount = 0;
+    for (const client of this.clients.values()) {
+      if (client.joined) {
+        joinedCount += 1;
+        rooms.add(client.room);
+      }
+    }
+    return {
+      clients: joinedCount,
+      rooms: rooms.size,
+      uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
+    };
+  }
+
+  async start(): Promise<{ host: string; port: number }> {
+    this.startedAt = Date.now();
+
+    this.httpServer = http.createServer((req, res) => {
+      const urlPath = (req.url ?? "/").split("?")[0];
+      if (urlPath === "/health") {
+        const stats = this.getStats();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, ...stats }));
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("DameBola Server activo. Conecta tu app con --server ws://<host>:<puerto>\n");
+    });
+
+    this.wss = new WebSocketServer({
+      server: this.httpServer,
+      maxPayload: 16 * 1024,
+    });
+
+    this.wss.on("connection", (ws, req) => {
+      if (!this.isAuthorized(req)) {
+        this.send(ws, {
+          v: PROTOCOL_VERSION,
+          type: "error",
+          code: "UNAUTHORIZED",
+          message: "Token invalido o faltante.",
+        });
+        ws.close(4001, "Unauthorized");
+        return;
+      }
+
+      const client: ConnectedClient = {
+        ws,
+        id: randomUUID(),
+        name: "",
+        room: DEFAULT_ROOM,
+        joined: false,
+        alive: true,
+        lastSeen: Date.now(),
+        buzzTimestamps: [],
+      };
+      this.clients.set(ws, client);
+
+      ws.on("pong", () => {
+        client.alive = true;
+        client.lastSeen = Date.now();
+      });
+
+      ws.on("message", (raw) => {
+        client.alive = true;
+        client.lastSeen = Date.now();
+        this.handleMessage(client, raw);
+      });
+
+      ws.on("close", () => {
+        const wasJoined = client.joined;
+        const prevRoom = client.room;
+        this.clients.delete(ws);
+        if (wasJoined) {
+          this.log(`- ${client.name} salio de #${prevRoom}`);
+          this.broadcastPeers(prevRoom);
+        }
+      });
+
+      ws.on("error", () => {
+        // Handled by close event
+      });
+    });
+
+    this.heartbeatTimer = setInterval(() => {
+      for (const [ws, client] of this.clients.entries()) {
+        if (!client.alive) {
+          ws.terminate();
+          continue;
+        }
+        client.alive = false;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.ping();
+        }
+      }
+    }, this.heartbeatIntervalMs);
+    this.heartbeatTimer.unref();
+
+    await new Promise<void>((resolve, reject) => {
+      this.httpServer!.once("error", reject);
+      this.httpServer!.listen(this.requestedPort, this.host, () => {
+        this.httpServer!.off("error", reject);
+        resolve();
+      });
+    });
+
+    const port = this.getPort();
+    this.log(`Escuchando en ws://${this.host}:${port} (auth: ${this.token ? "si" : "no"})`);
+    return { host: this.host, port };
+  }
+
+  async stop(): Promise<void> {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+
+    for (const ws of this.clients.keys()) {
+      try {
+        ws.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    this.clients.clear();
+
+    if (this.wss) {
+      await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
+      this.wss = null;
+    }
+
+    if (this.httpServer) {
+      await new Promise<void>((resolve) => this.httpServer!.close(() => resolve()));
+      this.httpServer = null;
+    }
+  }
+
+  private isAuthorized(req: http.IncomingMessage): boolean {
+    if (!this.token) return true;
+
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === "string") {
+      const match = authHeader.match(/^Bearer\s+(.+)$/i);
+      if (match && match[1].trim() === this.token) {
+        return true;
+      }
+    }
+
+    try {
+      const parsed = new URL(req.url ?? "/", "http://localhost");
+      if (parsed.searchParams.get("token") === this.token) {
+        return true;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+
+    return false;
+  }
+
+  private handleMessage(client: ConnectedClient, raw: unknown): void {
+    const str = Buffer.isBuffer(raw)
+      ? raw.toString("utf8")
+      : Array.isArray(raw)
+        ? Buffer.concat(raw).toString("utf8")
+        : String(raw);
+
+    const data = safeJsonParse(str);
+    if (!isRecord(data) || typeof data.type !== "string") {
+      this.send(client.ws, {
+        v: PROTOCOL_VERSION,
+        type: "error",
+        code: "BAD_MESSAGE",
+        message: "Mensaje JSON invalido.",
+      });
+      return;
+    }
+
+    switch (data.type) {
+      case "ping": {
+        this.send(client.ws, {
+          v: PROTOCOL_VERSION,
+          type: "pong",
+          timestamp: Date.now(),
+        });
+        return;
+      }
+
+      case "join": {
+        const name = sanitizeName(data.name);
+        if (!name) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "INVALID_NAME",
+            message: "El nombre es obligatorio.",
+          });
+          return;
+        }
+
+        const requestedId =
+          typeof data.id === "string" && data.id.trim().length > 0 && data.id.length <= 64
+            ? data.id.trim()
+            : client.id;
+
+        // Evitar duplicados si el mismo cliente se reconecta antes de cerrar el socket anterior
+        for (const [otherWs, otherClient] of this.clients.entries()) {
+          if (otherClient !== client && otherClient.id === requestedId) {
+            otherWs.terminate();
+            this.clients.delete(otherWs);
+          }
+        }
+
+        const prevRoom = client.joined ? client.room : null;
+        client.id = requestedId;
+        client.name = name;
+        client.room = sanitizeRoom(data.room);
+        client.joined = true;
+
+        this.log(`+ ${client.name} conectado en #${client.room}`);
+
+        this.send(client.ws, {
+          v: PROTOCOL_VERSION,
+          type: "welcome",
+          id: client.id,
+          room: client.room,
+          peers: this.getPeersForRoom(client.room),
+        });
+
+        if (prevRoom && prevRoom !== client.room) {
+          this.broadcastPeers(prevRoom);
+        }
+        this.broadcastPeers(client.room);
+        return;
+      }
+
+      case "update_profile": {
+        if (!client.joined) return;
+        const name = sanitizeName(data.name);
+        if (!name) return;
+
+        const prevRoom = client.room;
+        const nextRoom = sanitizeRoom(data.room);
+        client.name = name;
+        client.room = nextRoom;
+
+        if (prevRoom !== nextRoom) {
+          this.broadcastPeers(prevRoom);
+        }
+        this.broadcastPeers(nextRoom);
+        return;
+      }
+
+      case "buzz": {
+        if (!client.joined) return;
+        const toId = typeof data.toId === "string" ? data.toId : "";
+        if (!toId || toId === client.id) return;
+
+        if (!this.checkRateLimit(client)) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "RATE_LIMIT",
+            message: "Espera unos segundos antes de volver a mandar otra alerta.",
+          });
+          return;
+        }
+
+        const target = this.findClientById(toId, client.room);
+        if (!target) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "PEER_OFFLINE",
+            message: "Esa persona ya no esta conectada.",
+          });
+          return;
+        }
+
+        const alertId =
+          typeof data.alertId === "string" && data.alertId.trim()
+            ? data.alertId.trim().slice(0, 64)
+            : randomUUID();
+
+        this.send(target.ws, {
+          v: PROTOCOL_VERSION,
+          type: "buzz",
+          alertId,
+          fromId: client.id,
+          fromName: client.name,
+          toId: target.id,
+          room: client.room,
+          message: sanitizeMessage(data.message),
+          timestamp: Date.now(),
+        });
+        return;
+      }
+
+      case "reply": {
+        if (!client.joined) return;
+        const toId = typeof data.toId === "string" ? data.toId : "";
+        const alertId = typeof data.alertId === "string" ? data.alertId.slice(0, 64) : "";
+        const text = sanitizeMessage(data.text) ?? "Ya voy!";
+        if (!toId || !alertId) return;
+
+        const target = this.findClientById(toId, client.room);
+        if (!target) return;
+
+        this.send(target.ws, {
+          v: PROTOCOL_VERSION,
+          type: "reply",
+          alertId,
+          fromId: client.id,
+          fromName: client.name,
+          toId: target.id,
+          room: client.room,
+          text,
+          timestamp: Date.now(),
+        });
+        return;
+      }
+    }
+  }
+
+  private checkRateLimit(client: ConnectedClient): boolean {
+    const now = Date.now();
+    client.buzzTimestamps = client.buzzTimestamps.filter((ts) => now - ts < this.buzzWindowMs);
+    if (client.buzzTimestamps.length >= this.maxBuzzPerWindow) {
+      return false;
+    }
+    client.buzzTimestamps.push(now);
+    return true;
+  }
+
+  private findClientById(id: string, room: string): ConnectedClient | undefined {
+    for (const client of this.clients.values()) {
+      if (client.joined && client.id === id && client.room === room) {
+        return client;
+      }
+    }
+    return undefined;
+  }
+
+  private getPeersForRoom(room: string): Peer[] {
+    const peers: Peer[] = [];
+    for (const client of this.clients.values()) {
+      if (client.joined && client.room === room) {
+        peers.push({
+          id: client.id,
+          name: client.name,
+          room: client.room,
+          lastSeen: client.lastSeen,
+        });
+      }
+    }
+    peers.sort((a, b) => a.name.localeCompare(b.name));
+    return peers;
+  }
+
+  private broadcastPeers(room: string): void {
+    const peers = this.getPeersForRoom(room);
+    const msg: ServerToClientMessage = {
+      v: PROTOCOL_VERSION,
+      type: "peers",
+      room,
+      peers,
+    };
+    for (const client of this.clients.values()) {
+      if (client.joined && client.room === room) {
+        this.send(client.ws, msg);
+      }
+    }
+  }
+
+  private send(ws: WebSocket, msg: ServerToClientMessage): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  }
+}

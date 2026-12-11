@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DameBola</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Onboarding (cuando todavia no hay nombre configurado) -->
+      <section id="onboarding-view" class="view hidden">
+        <div class="onboarding-card">
+          <div class="brand-badge">
+            <span class="pulse-square"></span>
+          </div>
+          <h1>DameBola</h1>
+          <p class="subtitle">
+            Llamale la atencion a tus companeros con auriculares sin gritar por la oficina.
+          </p>
+
+          <form id="onboarding-form" class="form-stack">
+            <label class="field">
+              <span>Tu nombre</span>
+              <input
+                id="ob-name"
+                type="text"
+                maxlength="40"
+                placeholder="Ej: Nico, Sofi, Lucas..."
+                required
+                autofocus
+              />
+            </label>
+
+            <label class="field">
+              <span>Sala / Equipo</span>
+              <input
+                id="ob-room"
+                type="text"
+                maxlength="40"
+                placeholder="oficina"
+                value="oficina"
+              />
+            </label>
+
+            <div class="field">
+              <span>Conexion</span>
+              <div class="segmented" role="radiogroup">
+                <label class="seg-option">
+                  <input type="radio" name="ob-mode" value="lan" checked />
+                  <span>Red local (LAN)</span>
+                </label>
+                <label class="seg-option">
+                  <input type="radio" name="ob-mode" value="server" />
+                  <span>Servidor</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="ob-server-fields" class="server-fields hidden">
+              <label class="field">
+                <span>URL del servidor</span>
+                <input
+                  id="ob-server-url"
+                  type="text"
+                  placeholder="wss://damebola.miempresa.com"
+                />
+              </label>
+              <label class="field">
+                <span>Token (opcional)</span>
+                <input id="ob-server-token" type="password" placeholder="Si el server lo pide" />
+              </label>
+            </div>
+
+            <p id="ob-error" class="form-error hidden"></p>
+
+            <button type="submit" class="btn btn-primary btn-full">
+              Empezar
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Vista principal -->
+      <section id="main-view" class="view hidden">
+        <header class="topbar">
+          <div class="user-info">
+            <div class="title-row">
+              <span id="status-dot" class="status-dot status-disconnected"></span>
+              <strong id="header-name">Usuario</strong>
+            </div>
+            <div id="header-subtitle" class="status-text">Conectando...</div>
+          </div>
+          <div class="topbar-actions">
+            <button id="btn-settings" class="icon-btn" title="Ajustes" aria-label="Ajustes">
+              ⚙
+            </button>
+            <button
+              id="btn-hide"
+              class="icon-btn"
+              title="Minimizar a la bandeja"
+              aria-label="Minimizar a la bandeja"
+            >
+              —
+            </button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- Alertas recibidas -->
+          <section id="alerts-section" class="panel alerts-panel hidden">
+            <div class="section-header">
+              <h2>Te solicitan <span id="alerts-count" class="badge badge-red">0</span></h2>
+              <button id="btn-clear-alerts" class="link-btn">Limpiar</button>
+            </div>
+            <ul id="alerts-list" class="alerts-list"></ul>
+          </section>
+
+          <!-- Lista de companeros online -->
+          <section class="panel peers-panel">
+            <div class="section-header">
+              <h2>Online <span id="peers-count" class="badge">0</span></h2>
+              <input
+                id="peer-search"
+                class="search-input hidden"
+                type="search"
+                placeholder="Buscar..."
+              />
+            </div>
+
+            <ul id="peers-list" class="peers-list"></ul>
+
+            <div id="peers-empty" class="empty-state hidden">
+              <div class="empty-icon">🎧</div>
+              <p class="empty-title">Nadie online todavia</p>
+              <p id="empty-hint" class="empty-hint">
+                Cuando un companero abra DameBola en tu misma red y sala, aparecera aca automaticamente.
+              </p>
+            </div>
+          </section>
+        </main>
+
+        <footer class="footer">
+          <span class="shortcut-hint" title="Atajo global para abrir DameBola">
+            Atajo: <kbd id="shortcut-label">Ctrl+Shift+B</kbd>
+          </span>
+          <button id="btn-test-flash" class="link-btn">Probar cuadrado rojo</button>
+        </footer>
+      </section>
+
+      <!-- Vista de ajustes -->
+      <section id="settings-view" class="view hidden">
+        <header class="topbar">
+          <div class="user-info">
+            <strong class="settings-title">Ajustes</strong>
+          </div>
+          <button id="btn-settings-back" class="icon-btn" title="Volver" aria-label="Volver">
+            ✕
+          </button>
+        </header>
+
+        <form id="settings-form" class="content form-stack settings-body">
+          <label class="field">
+            <span>Tu nombre</span>
+            <input id="cfg-name" type="text" maxlength="40" required />
+          </label>
+
+          <label class="field">
+            <span>Sala / Equipo</span>
+            <input id="cfg-room" type="text" maxlength="40" placeholder="oficina" />
+          </label>
+
+          <div class="field">
+            <span>Modo de conexion</span>
+            <div class="segmented" role="radiogroup">
+              <label class="seg-option">
+                <input type="radio" name="cfg-mode" value="lan" />
+                <span>Red local (LAN)</span>
+              </label>
+              <label class="seg-option">
+                <input type="radio" name="cfg-mode" value="server" />
+                <span>Servidor</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="cfg-server-fields" class="server-fields hidden">
+            <label class="field">
+              <span>URL del servidor</span>
+              <input id="cfg-server-url" type="text" placeholder="wss://damebola.miempresa.com" />
+            </label>
+            <label class="field">
+              <span>Token (opcional)</span>
+              <input id="cfg-server-token" type="password" placeholder="Sin token" />
+            </label>
+          </div>
+
+          <div id="cfg-lan-fields" class="server-fields">
+            <label class="field">
+              <span>Puerto UDP LAN</span>
+              <input id="cfg-lan-port" type="number" min="1024" max="65535" value="45678" />
+            </label>
+          </div>
+
+          <div class="field-row">
+            <label class="field">
+              <span>Posicion del cuadrado</span>
+              <select id="cfg-alert-position">
+                <option value="top-right">Arriba derecha</option>
+                <option value="center">Centro</option>
+                <option value="bottom-right">Abajo derecha</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Duracion (seg)</span>
+              <input id="cfg-alert-seconds" type="number" min="1" max="30" value="5" />
+            </label>
+          </div>
+
+          <p id="cfg-error" class="form-error hidden"></p>
+
+          <div class="settings-actions">
+            <button type="button" id="btn-cfg-test" class="btn btn-secondary">
+              Probar alerta
+            </button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
+
+          <div class="danger-zone">
+            <button type="button" id="btn-quit" class="link-btn danger-link">
+              Cerrar DameBola por completo
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

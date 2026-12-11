@@ -1,0 +1,20 @@
+{
+  "name": "@damebola/server",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "bin": {
+    "damebola-server": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@damebola/shared": "1.0.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1"
+  }
+}

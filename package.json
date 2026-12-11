@@ -1,0 +1,24 @@
+{
+  "name": "damebola-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DameBola - Llama la atencion de tus companeros con auriculares en Windows, macOS y Linux",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @damebola/shared && npm run build -w @damebola/server && npm run build -w @damebola/desktop",
+    "typecheck": "npm run build -w @damebola/shared && npm run typecheck -w @damebola/server && npm run typecheck -w @damebola/desktop",
+    "start:desktop": "npm run start -w @damebola/desktop",
+    "start:server": "npm run start -w @damebola/server",
+    "dist:win": "npm run build && npm run dist:win -w @damebola/desktop",
+    "dist:mac": "npm run build && npm run dist:mac -w @damebola/desktop",
+    "dist:linux": "npm run build && npm run dist:linux -w @damebola/desktop",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "@types/node": "^22.13.10"
+  }
+}

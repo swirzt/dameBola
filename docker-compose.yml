@@ -1,0 +1,10 @@
+services:
+  damebola-server:
+    build: .
+    container_name: damebola-server
+    restart: unless-stopped
+    ports:
+      - "${DAMEBOLA_PORT:-4567}:4567"
+    environment:
+      - DAMEBOLA_PORT=4567
+      - DAMEBOLA_TOKEN=${DAMEBOLA_TOKEN:-}

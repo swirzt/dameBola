@@ -1,0 +1,53 @@
+appId: dev.damebola.app
+productName: DameBola
+executableName: damebola
+copyright: Copyright © 2026 DameBola Contributors
+electronVersion: "35.7.5"
+npmRebuild: false
+directories:
+  output: ../../release
+  buildResources: assets
+files:
+  - dist/main/index.bundle.js
+  - dist/preload/**/*
+  - dist/renderer/**/*
+  - assets/**/*
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+win:
+  icon: assets/icon.png
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+portable:
+  artifactName: DameBola-${version}-win-${arch}-portable.${ext}
+nsis:
+  artifactName: DameBola-${version}-win-${arch}-setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+mac:
+  icon: assets/icon.png
+  identity: null
+  category: public.app-category.productivity
+  artifactName: DameBola-${version}-mac-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+linux:
+  icon: assets/icon.png
+  category: Utility
+  artifactName: DameBola-${version}-linux-${arch}.${ext}
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64

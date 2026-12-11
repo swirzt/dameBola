@@ -1,0 +1,110 @@
+name: Build & Publish Releases (Win / Mac / Linux)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de release a publicar (ej: v1.0.0). Dejalo vacio para solo generar artifacts descargables."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            os: windows-latest
+            script: dist:win
+          - label: macOS
+            os: macos-latest
+            script: dist:mac
+          - label: Linux
+            os: ubuntu-latest
+            script: dist:linux
+
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Sync app version from tag
+        shell: bash
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}"
+          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+.*)$ ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+            echo "Setting desktop version to $VERSION"
+            node -e '
+              const fs = require("fs");
+              const p = "packages/desktop/package.json";
+              const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+              pkg.version = process.argv[1];
+              fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+            ' "$VERSION"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & bundle
+        run: |
+          npm run build
+          npm run generate-icons -w @damebola/desktop
+
+      - name: Package executable for ${{ matrix.label }}
+        run: npm run ${{ matrix.script }}
+
+      - name: List generated binaries
+        shell: bash
+        run: ls -lh release/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: damebola-${{ matrix.label }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -lh artifacts/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          name: DameBola ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          files: artifacts/*
+          generate_release_notes: true
+          make_latest: true

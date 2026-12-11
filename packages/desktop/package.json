@@ -1,0 +1,28 @@
+{
+  "name": "@damebola/desktop",
+  "version": "1.0.0",
+  "description": "DameBola - App de escritorio multiplataforma para llamar la atencion de companeros con auriculares",
+  "author": "DameBola Contributors <opensource@damebola.dev>",
+  "homepage": "https://github.com/swirzt/dameBola",
+  "license": "MIT",
+  "main": "dist/main/index.bundle.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate-icons": "node scripts/generate-icons.mjs",
+    "start": "electron .",
+    "dist:win": "electron-builder --win --config electron-builder.yml --publish never",
+    "dist:mac": "electron-builder --mac --config electron-builder.yml --publish never",
+    "dist:linux": "electron-builder --linux --config electron-builder.yml --publish never"
+  },
+  "dependencies": {
+    "@damebola/shared": "1.0.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1",
+    "electron": "35.7.5",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.1"
+  }
+}
