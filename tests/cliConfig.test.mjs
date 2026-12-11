@@ -43,15 +43,33 @@ test("CLI args take precedence over env vars and persisted config", () => {
   assert.equal(fromEnv.mode, "server");
   assert.equal(fromEnv.serverUrl, "wss://env.example.com/");
 
-  // CLI overrides env and can force --lan
+  // CLI overrides env and can force --lan, --shape, and --buzz
   const fromCli = loadConfig(
     cfgFile,
-    parseCliArgs(["--name", "Cli User", "--lan", "--room=devs", "--alert-duration=7000"], env)
+    parseCliArgs(
+      ["--name", "Cli User", "--lan", "--room=devs", "--alert-duration=7000", "--shape=star", "--buzz"],
+      env
+    )
   );
   assert.equal(fromCli.name, "Cli User");
   assert.equal(fromCli.room, "devs");
   assert.equal(fromCli.mode, "lan");
   assert.equal(fromCli.alertDurationMs, 7000);
+  assert.equal(fromCli.alertShape, "star");
+  assert.equal(fromCli.buzzEnabled, true);
+
+  // Persisted peer badges survive load/save and drop invalid entries
+  saveConfig(cfgFile, {
+    ...fromCli,
+    peerBadges: {
+      "peer-1": { shape: "circle", color: "#3B82F6", label: "👑 Lead" },
+      "peer-empty": {},
+    },
+  });
+  const reloaded = loadConfig(cfgFile, {});
+  assert.deepEqual(reloaded.peerBadges, {
+    "peer-1": { shape: "circle", color: "#3b82f6", label: "👑 Lead" },
+  });
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

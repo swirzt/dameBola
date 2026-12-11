@@ -65,3 +65,17 @@ test("isLanPacket validates protocol packets strictly", () => {
     true
   );
 });
+
+test("alert shape, hex color, and badge label validators work correctly", () => {
+  assert.equal(shared.isValidAlertShape("square"), true);
+  assert.equal(shared.isValidAlertShape("circle"), true);
+  assert.equal(shared.isValidAlertShape("star"), true);
+  assert.equal(shared.isValidAlertShape("hexagon"), false);
+
+  assert.equal(shared.sanitizeHexColor("#FF1E1E"), "#ff1e1e");
+  assert.equal(shared.sanitizeHexColor("red"), undefined);
+  assert.equal(shared.sanitizeHexColor("#123"), undefined);
+
+  assert.equal(shared.sanitizeBadgeLabel("  👑  Jefe  "), "👑 Jefe");
+  assert.equal(shared.sanitizeBadgeLabel("   "), undefined);
+});

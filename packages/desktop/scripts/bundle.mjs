@@ -13,6 +13,7 @@ await build({
     "main/index.bundle": path.join(rootDir, "src", "main", "index.ts"),
     "preload/mainPreload": path.join(rootDir, "src", "preload", "mainPreload.ts"),
     "preload/alertPreload": path.join(rootDir, "src", "preload", "alertPreload.ts"),
+    "preload/buzzPreload": path.join(rootDir, "src", "preload", "buzzPreload.ts"),
   },
   outdir: path.join(rootDir, "dist"),
   bundle: true,

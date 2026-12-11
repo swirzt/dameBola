@@ -8,8 +8,10 @@ Aplicación liviana y open-source para **Windows, macOS y Linux** pensada para r
 
 1. **Corriendo en segundo plano**: abrís DameBola, ponés tu nombre y la dejás minimizada en la bandeja del sistema (system tray).
 2. **Llamar la atención**: abrís el panel desde el ícono de la bandeja (o con `Ctrl+Shift+B` / `Cmd+Shift+B`), ves la lista de compañeros **online** y apretás **Dame bola**.
-3. **Cuadrado rojo intermitente**: a la otra persona le aparece un **cuadrado rojo parpadeando durante 5 segundos** encima de sus ventanas (en el monitor donde está trabajando, sin robarle el foco del teclado).
-4. **Ver quién te solicita**: si entra a la app (o hace click sobre el cuadrado rojo), ve exactamente **quién la solicitó** y puede tocar **Ya voy** para avisarle.
+3. **Alerta visual personalizable**: a la otra persona le aparece una **figura intermitente** (cuadrado, círculo, estrella, triángulo o corazón) durante 5 segundos con **el nombre fijo arriba** (fondo/borde negro y letras blancas bien legibles), en el monitor donde está trabajando y sin robarle el foco del teclado.
+4. **Zumbido de pantalla (opcional)**: si activás el toggle **Zumbido**, al recibir un pedido sacude la alerta, hace vibrar el borde de la pantalla y reproduce un zumbido corto.
+5. **Distintivo por usuario**: podés tocar el ícono `🏷` al lado de cada compañero para asignarle una **figura, color o etiqueta/emoji específico** (ej. estrella violeta `👑`) cuando esa persona te pide bola.
+6. **Responder rápido**: al hacer click sobre la alerta (o abrir la app desde la bandeja) podés tocar **Ya voy** para avisarle al instante.
 
 ---
 

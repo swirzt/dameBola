@@ -34,7 +34,9 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     env:
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' && 'true' || 'false' }}
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
     steps:
       - name: Checkout repository (SHA-256 compatible)
@@ -117,3 +119,12 @@ jobs:
           files: artifacts/*
           generate_release_notes: true
           make_latest: true
+          body: |
+            ### Notas de instalacion (apps open-source sin certificado pago)
+
+            - **macOS (Apple Silicon y Intel)**: la app incluye firma ad-hoc. Al abrirla por primera vez:
+              1. Arrastra `DameBola` a **Aplicaciones** e intenta abrirla una vez.
+              2. Anda a **Configuracion del Sistema -> Privacidad y seguridad**, baja hasta el final y toca **"Abrir de todas formas"**.
+              - Alternativa rapida en Terminal: `xattr -cr /Applications/DameBola.app`
+            - **Windows**: si SmartScreen avisa, toca **"Mas informacion" -> "Ejecutar de todas formas"**.
+            - **Linux**: dale permisos al AppImage (`chmod +x DameBola-*.AppImage`) o instala el `.deb`.

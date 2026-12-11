@@ -4,10 +4,16 @@ import { randomUUID } from "node:crypto";
 import {
   AlertPosition,
   AppConfig,
+  DEFAULT_ALERT_COLOR,
   DEFAULT_ALERT_DURATION_MS,
   DEFAULT_LAN_PORT,
   DEFAULT_ROOM,
+  PeerBadge,
+  isRecord,
+  isValidAlertShape,
   normalizeServerUrl,
+  sanitizeBadgeLabel,
+  sanitizeHexColor,
   sanitizeName,
   sanitizeRoom,
 } from "@damebola/shared";
@@ -26,6 +32,11 @@ export function createDefaultConfig(): AppConfig {
     lanPort: DEFAULT_LAN_PORT,
     alertDurationMs: DEFAULT_ALERT_DURATION_MS,
     alertPosition: "top-right",
+    alertShape: "square",
+    alertColor: DEFAULT_ALERT_COLOR,
+    buzzEnabled: false,
+    buzzSoundEnabled: true,
+    peerBadges: {},
     shortcut: DEFAULT_SHORTCUT,
     startMinimized: false,
   };
@@ -33,6 +44,40 @@ export function createDefaultConfig(): AppConfig {
 
 function isValidPosition(pos: unknown): pos is AlertPosition {
   return pos === "top-right" || pos === "center" || pos === "bottom-right";
+}
+
+export function sanitizePeerBadge(raw: unknown): PeerBadge | null {
+  if (!isRecord(raw)) return null;
+  const badge: PeerBadge = {};
+  if (isValidAlertShape(raw.shape)) {
+    badge.shape = raw.shape;
+  }
+  const color = sanitizeHexColor(raw.color);
+  if (color) {
+    badge.color = color;
+  }
+  const label = sanitizeBadgeLabel(raw.label);
+  if (label) {
+    badge.label = label;
+  }
+  if (!badge.shape && !badge.color && !badge.label) {
+    return null;
+  }
+  return badge;
+}
+
+export function sanitizePeerBadgesMap(raw: unknown): Record<string, PeerBadge> {
+  if (!isRecord(raw)) return {};
+  const result: Record<string, PeerBadge> = {};
+  for (const [peerId, val] of Object.entries(raw)) {
+    const cleanId = peerId.trim();
+    if (!cleanId || cleanId.length > 64) continue;
+    const cleanBadge = sanitizePeerBadge(val);
+    if (cleanBadge) {
+      result[cleanId] = cleanBadge;
+    }
+  }
+  return result;
 }
 
 export function loadConfig(configFilePath: string, overrides: CliOverrides = {}): AppConfig {
@@ -65,6 +110,9 @@ export function loadConfig(configFilePath: string, overrides: CliOverrides = {})
     overrides.mode ??
     (persisted.mode === "server" && serverUrl ? "server" : "lan");
 
+  const candidateShape = overrides.alertShape ?? persisted.alertShape;
+  const candidateColor = sanitizeHexColor(persisted.alertColor);
+
   const config: AppConfig = {
     id:
       typeof persisted.id === "string" && persisted.id.trim().length > 0
@@ -94,6 +142,19 @@ export function loadConfig(configFilePath: string, overrides: CliOverrides = {})
     alertPosition: isValidPosition(overrides.alertPosition ?? persisted.alertPosition)
       ? (overrides.alertPosition ?? persisted.alertPosition)!
       : base.alertPosition,
+    alertShape: isValidAlertShape(candidateShape) ? candidateShape : base.alertShape,
+    alertColor: candidateColor ?? base.alertColor,
+    buzzEnabled:
+      typeof overrides.buzzEnabled === "boolean"
+        ? overrides.buzzEnabled
+        : typeof persisted.buzzEnabled === "boolean"
+          ? persisted.buzzEnabled
+          : base.buzzEnabled,
+    buzzSoundEnabled:
+      typeof persisted.buzzSoundEnabled === "boolean"
+        ? persisted.buzzSoundEnabled
+        : base.buzzSoundEnabled,
+    peerBadges: sanitizePeerBadgesMap(persisted.peerBadges),
     shortcut:
       typeof persisted.shortcut === "string" && persisted.shortcut.trim().length > 0
         ? persisted.shortcut.trim()

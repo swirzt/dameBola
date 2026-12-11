@@ -8,12 +8,33 @@ export const LAN_PEER_TIMEOUT_MS = 10000;
 export const MAX_NAME_LENGTH = 40;
 export const MAX_ROOM_LENGTH = 40;
 export const MAX_MESSAGE_LENGTH = 160;
+export const MAX_BADGE_LABEL_LENGTH = 16;
+export const DEFAULT_ALERT_COLOR = "#ff1e1e";
 
 export type ConnectionMode = "lan" | "server";
 
 export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
 export type AlertPosition = "top-right" | "center" | "bottom-right";
+
+export const ALERT_SHAPES = ["square", "circle", "star", "triangle", "heart"] as const;
+export type AlertShape = (typeof ALERT_SHAPES)[number];
+
+export interface PeerBadge {
+  shape?: AlertShape;
+  color?: string;
+  label?: string;
+}
+
+export interface AlertVisualPayload {
+  senderName: string;
+  durationMs: number;
+  shape: AlertShape;
+  color: string;
+  badgeLabel?: string;
+  buzz: boolean;
+  buzzSound: boolean;
+}
 
 export interface Peer {
   id: string;
@@ -56,6 +77,11 @@ export interface AppConfig {
   lanPort: number;
   alertDurationMs: number;
   alertPosition: AlertPosition;
+  alertShape: AlertShape;
+  alertColor: string;
+  buzzEnabled: boolean;
+  buzzSoundEnabled: boolean;
+  peerBadges: Record<string, PeerBadge>;
   shortcut: string;
   startMinimized: boolean;
 }
@@ -211,6 +237,25 @@ export function sanitizeRoom(raw: unknown): string {
 export function sanitizeMessage(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const cleaned = raw.replace(/\s+/g, " ").trim().slice(0, MAX_MESSAGE_LENGTH);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function isValidAlertShape(value: unknown): value is AlertShape {
+  return typeof value === "string" && (ALERT_SHAPES as readonly string[]).includes(value);
+}
+
+export function sanitizeHexColor(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return undefined;
+}
+
+export function sanitizeBadgeLabel(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/\s+/g, " ").trim().slice(0, MAX_BADGE_LABEL_LENGTH);
   return cleaned.length > 0 ? cleaned : undefined;
 }
 

@@ -1,6 +1,8 @@
 import {
   AlertPosition,
+  AlertShape,
   ConnectionMode,
+  isValidAlertShape,
   normalizeServerUrl,
   sanitizeName,
   sanitizeRoom,
@@ -15,6 +17,8 @@ export interface CliOverrides {
   lanPort?: number;
   alertDurationMs?: number;
   alertPosition?: AlertPosition;
+  alertShape?: AlertShape;
+  buzzEnabled?: boolean;
   startMinimized?: boolean;
   showHelp?: boolean;
 }
@@ -101,6 +105,16 @@ export function parseCliArgs(
       continue;
     }
 
+    if (arg === "--buzz") {
+      result.buzzEnabled = true;
+      continue;
+    }
+
+    if (arg === "--no-buzz") {
+      result.buzzEnabled = false;
+      continue;
+    }
+
     const eqIdx = arg.indexOf("=");
     const flag = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
     const inlineVal = eqIdx >= 0 ? arg.slice(eqIdx + 1) : undefined;
@@ -168,6 +182,13 @@ export function parseCliArgs(
       case "--alert-position": {
         const pos = parseAlertPosition(getVal());
         if (pos) result.alertPosition = pos;
+        break;
+      }
+
+      case "--alert-shape":
+      case "--shape": {
+        const shape = getVal();
+        if (isValidAlertShape(shape)) result.alertShape = shape;
         break;
       }
     }

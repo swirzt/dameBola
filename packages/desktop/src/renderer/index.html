@@ -96,6 +96,13 @@
             <div id="header-subtitle" class="status-text">Conectando...</div>
           </div>
           <div class="topbar-actions">
+            <button
+              id="btn-quick-buzz"
+              class="pill-toggle"
+              title="Activar o desactivar zumbido de pantalla"
+            >
+              📳 <span id="quick-buzz-label">Zumbido</span>
+            </button>
             <button id="btn-settings" class="icon-btn" title="Ajustes" aria-label="Ajustes">
               ⚙
             </button>
@@ -148,7 +155,7 @@
           <span class="shortcut-hint" title="Atajo global para abrir DameBola">
             Atajo: <kbd id="shortcut-label">Ctrl+Shift+B</kbd>
           </span>
-          <button id="btn-test-flash" class="link-btn">Probar cuadrado rojo</button>
+          <button id="btn-test-flash" class="link-btn">Probar alerta</button>
         </footer>
       </section>
 
@@ -206,19 +213,69 @@
             </label>
           </div>
 
-          <div class="field-row">
-            <label class="field">
-              <span>Posicion del cuadrado</span>
-              <select id="cfg-alert-position">
-                <option value="top-right">Arriba derecha</option>
-                <option value="center">Centro</option>
-                <option value="bottom-right">Abajo derecha</option>
-              </select>
+          <!-- Apariencia de la alerta -->
+          <div class="server-fields">
+            <div class="field">
+              <span>Forma de la alerta</span>
+              <div id="cfg-shape-picker" class="shape-picker" role="radiogroup">
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="square" checked />
+                  <span>■<small>Cuadrado</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="circle" />
+                  <span>●<small>Circulo</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="star" />
+                  <span>★<small>Estrella</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="triangle" />
+                  <span>▲<small>Triang.</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="heart" />
+                  <span>♥<small>Corazon</small></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field">
+              <span>Color por defecto</span>
+              <div id="cfg-color-picker" class="color-picker"></div>
+            </div>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Posicion</span>
+                <select id="cfg-alert-position">
+                  <option value="top-right">Arriba derecha</option>
+                  <option value="center">Centro</option>
+                  <option value="bottom-right">Abajo derecha</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Duracion (seg)</span>
+                <input id="cfg-alert-seconds" type="number" min="1" max="30" value="5" />
+              </label>
+            </div>
+
+            <label class="switch-row">
+              <input id="cfg-buzz-enabled" type="checkbox" />
+              <div>
+                <strong>Zumbido de pantalla</strong>
+                <small>Sacude la alerta y vibra el borde de tu pantalla al recibir un pedido</small>
+              </div>
             </label>
 
-            <label class="field">
-              <span>Duracion (seg)</span>
-              <input id="cfg-alert-seconds" type="number" min="1" max="30" value="5" />
+            <label id="cfg-buzz-sound-row" class="switch-row">
+              <input id="cfg-buzz-sound" type="checkbox" checked />
+              <div>
+                <strong>Sonido del zumbido</strong>
+                <small>Reproduce un zumbido corto cuando esta activado</small>
+              </div>
             </label>
           </div>
 
@@ -238,6 +295,71 @@
           </div>
         </form>
       </section>
+
+      <!-- Modal de distintivo por usuario -->
+      <div id="badge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="badge-form" class="modal-card form-stack">
+          <div class="modal-header">
+            <strong id="badge-modal-title">Distintivo</strong>
+            <button type="button" id="btn-badge-close" class="icon-btn" aria-label="Cerrar">
+              ✕
+            </button>
+          </div>
+
+          <p class="modal-hint">
+            Personaliza la figura, color o etiqueta que aparece cuando esta persona te pide bola.
+          </p>
+
+          <div class="field">
+            <span>Figura especifica</span>
+            <select id="badge-shape">
+              <option value="">Usar mi forma por defecto</option>
+              <option value="square">■ Cuadrado</option>
+              <option value="circle">● Circulo</option>
+              <option value="star">★ Estrella</option>
+              <option value="triangle">▲ Triangulo</option>
+              <option value="heart">♥ Corazon</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <span>Color especifico</span>
+            <div id="badge-color-picker" class="color-picker"></div>
+          </div>
+
+          <label class="field">
+            <span>Etiqueta o emoji (opcional)</span>
+            <input
+              id="badge-label"
+              type="text"
+              maxlength="16"
+              placeholder="Ej: 👑, 🔥, ☕, Lead, Mate..."
+            />
+          </label>
+
+          <div id="badge-emoji-presets" class="preset-chips">
+            <button type="button" class="chip" data-emoji="👑">👑</button>
+            <button type="button" class="chip" data-emoji="🔥">🔥</button>
+            <button type="button" class="chip" data-emoji="⚡">⚡</button>
+            <button type="button" class="chip" data-emoji="☕">☕</button>
+            <button type="button" class="chip" data-emoji="🚀">🚀</button>
+            <button type="button" class="chip" data-emoji="🎯">🎯</button>
+            <button type="button" class="chip" data-emoji="🚨">🚨</button>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="btn-badge-clear" class="link-btn danger-link">
+              Quitar
+            </button>
+            <div class="modal-actions-right">
+              <button type="button" id="btn-badge-preview" class="btn btn-secondary btn-small">
+                Probar
+              </button>
+              <button type="submit" class="btn btn-primary btn-small">Guardar</button>
+            </div>
+          </div>
+        </form>
+      </div>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     </div>

@@ -11,11 +11,63 @@
   </head>
   <body>
     <button
-      id="red-square"
-      class="red-square flashing"
-      title="Alguien te solicita - Click para abrir DameBola"
+      id="alert-container"
+      class="alert-container"
+      title="Click para abrir DameBola"
       aria-label="Alguien te solicita - Click para abrir DameBola"
-    ></button>
+    >
+      <div id="sender-banner" class="sender-banner">
+        <span id="sender-badge" class="sender-badge hidden"></span>
+        <span id="sender-name" class="sender-name">Alguien</span>
+      </div>
+
+      <div id="shape-stage" class="shape-stage flashing">
+        <svg
+          id="shape-svg"
+          class="shape-svg"
+          viewBox="0 0 160 160"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <!-- Filled dynamically based on selected shape -->
+          <rect
+            id="shape-square"
+            class="shape-node"
+            x="16"
+            y="16"
+            width="128"
+            height="128"
+            rx="22"
+            ry="22"
+          />
+          <circle
+            id="shape-circle"
+            class="shape-node hidden"
+            cx="80"
+            cy="80"
+            r="64"
+          />
+          <polygon
+            id="shape-star"
+            class="shape-node hidden"
+            points="80,10 100,56 150,60 112,93 124,143 80,117 36,143 48,93 10,60 60,56"
+            stroke-linejoin="round"
+          />
+          <polygon
+            id="shape-triangle"
+            class="shape-node hidden"
+            points="80,14 148,138 12,138"
+            stroke-linejoin="round"
+          />
+          <path
+            id="shape-heart"
+            class="shape-node hidden"
+            d="M80 142 C76 138 18 100 18 56 C18 32 36 16 56 16 C68 16 76 23 80 32 C84 23 92 16 104 16 C124 16 142 32 142 56 C142 100 84 138 80 142 Z"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+    </button>
     <script src="./alert.js"></script>
   </body>
 </html>

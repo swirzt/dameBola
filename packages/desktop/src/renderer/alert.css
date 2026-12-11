@@ -1,3 +1,11 @@
+:root {
+  --alert-color: #ff1e1e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
 html,
 body {
   margin: 0;
@@ -6,38 +14,134 @@ body {
   height: 100%;
   background: transparent;
   overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  user-select: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.alert-container {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  padding: 10px 12px 14px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+/* Cartel FIJO arriba de la figura: borde negro + fondo oscuro + letras blancas */
+.sender-banner {
+  max-width: 240px;
+  min-width: 110px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.9);
+  border: 3px solid #000000;
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.35),
+    0 6px 16px rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  text-shadow:
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000,
+    1px 1px 0 #000;
+}
+
+.sender-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--alert-color);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.sender-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Figura parpadeante */
+.shape-stage {
+  width: 156px;
+  height: 156px;
   display: grid;
   place-items: center;
 }
 
-.red-square {
-  width: 144px;
-  height: 144px;
-  border: 4px solid rgba(255, 255, 255, 0.9);
-  border-radius: 18px;
-  background: #ff1e1e;
-  box-shadow:
-    0 0 24px rgba(255, 30, 30, 0.95),
-    0 0 48px rgba(239, 68, 68, 0.65);
-  cursor: pointer;
-  outline: none;
-  padding: 0;
+.shape-svg {
+  width: 148px;
+  height: 148px;
+  overflow: visible;
+  filter: drop-shadow(0 0 16px var(--alert-color)) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55));
 }
 
-.red-square.flashing {
-  animation: blink-red 460ms ease-in-out infinite;
+.shape-node {
+  fill: var(--alert-color);
+  stroke: #ffffff;
+  stroke-width: 7;
 }
 
-@keyframes blink-red {
+.shape-stage.flashing {
+  animation: blink-shape 460ms ease-in-out infinite;
+}
+
+.alert-container.buzzing .shape-stage {
+  animation:
+    blink-shape 420ms ease-in-out infinite,
+    inner-buzz 90ms linear 8;
+}
+
+@keyframes blink-shape {
   0%,
   100% {
     opacity: 1;
     transform: scale(1);
-    background: #ff1a1a;
   }
   50% {
-    opacity: 0.12;
-    transform: scale(0.94);
-    background: #b91c1c;
+    opacity: 0.14;
+    transform: scale(0.93);
+  }
+}
+
+@keyframes inner-buzz {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate(-6px, 4px) rotate(-3deg);
+  }
+  50% {
+    transform: translate(6px, -4px) rotate(3deg);
+  }
+  75% {
+    transform: translate(-4px, -3px) rotate(-2deg);
+  }
+  100% {
+    transform: translate(0, 0) rotate(0deg);
   }
 }

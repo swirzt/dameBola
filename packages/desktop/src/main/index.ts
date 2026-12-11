@@ -10,23 +10,30 @@ import {
   Tray,
 } from "electron";
 import {
+  AlertShape,
+  AlertVisualPayload,
   AppConfig,
   BuzzAlert,
   ConnectionStatus,
+  DEFAULT_ALERT_COLOR,
+  PeerBadge,
+  isValidAlertShape,
   normalizeServerUrl,
+  sanitizeHexColor,
   sanitizeName,
   sanitizeRoom,
 } from "@damebola/shared";
 import { getCliHelpText, parseCliArgs } from "./cli";
-import { loadConfig, saveConfig } from "./config";
+import { loadConfig, sanitizePeerBadge, sanitizePeerBadgesMap, saveConfig } from "./config";
 import { AlertStore } from "./alertStore";
 import { LanTransport } from "./lanTransport";
 import { ServerTransport } from "./serverTransport";
 import { Transport } from "./transport";
 import { generateIconPng } from "./trayIcon";
 
-const ALERT_SQUARE_SIZE = 180;
-const ALERT_MARGIN = 28;
+const ALERT_WINDOW_WIDTH = 264;
+const ALERT_WINDOW_HEIGHT = 230;
+const ALERT_MARGIN = 24;
 
 const cliOverrides = parseCliArgs(process.argv.slice(1));
 if (cliOverrides.showHelp) {
@@ -48,7 +55,10 @@ let statusDetail = "Sin iniciar";
 
 let mainWindow: BrowserWindow | null = null;
 let alertWindow: BrowserWindow | null = null;
+let buzzBorderWindow: BrowserWindow | null = null;
 let alertHideTimer: NodeJS.Timeout | null = null;
+let buzzHideTimer: NodeJS.Timeout | null = null;
+let shakeInterval: NodeJS.Timeout | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let registeredShortcut = "";
@@ -92,10 +102,10 @@ function sendToast(type: "info" | "success" | "error", text: string): void {
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 390,
-    height: 580,
-    minWidth: 340,
-    minHeight: 460,
+    width: 400,
+    height: 610,
+    minWidth: 350,
+    minHeight: 480,
     title: "DameBola",
     icon: appWindowIcon,
     show: false,
@@ -133,27 +143,35 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function computeAlertBounds(): { x: number; y: number; width: number; height: number } {
+function getActiveDisplay(): Electron.Display {
   const cursor = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(cursor) ?? screen.getPrimaryDisplay();
+  return screen.getDisplayNearestPoint(cursor) ?? screen.getPrimaryDisplay();
+}
+
+function computeAlertBounds(display: Electron.Display): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
   const area = display.workArea;
 
-  let x = area.x + area.width - ALERT_SQUARE_SIZE - ALERT_MARGIN;
+  let x = area.x + area.width - ALERT_WINDOW_WIDTH - ALERT_MARGIN;
   let y = area.y + ALERT_MARGIN;
 
   if (config.alertPosition === "center") {
-    x = Math.round(area.x + (area.width - ALERT_SQUARE_SIZE) / 2);
-    y = Math.round(area.y + (area.height - ALERT_SQUARE_SIZE) / 2);
+    x = Math.round(area.x + (area.width - ALERT_WINDOW_WIDTH) / 2);
+    y = Math.round(area.y + (area.height - ALERT_WINDOW_HEIGHT) / 2);
   } else if (config.alertPosition === "bottom-right") {
-    x = area.x + area.width - ALERT_SQUARE_SIZE - ALERT_MARGIN;
-    y = area.y + area.height - ALERT_SQUARE_SIZE - ALERT_MARGIN;
+    x = area.x + area.width - ALERT_WINDOW_WIDTH - ALERT_MARGIN;
+    y = area.y + area.height - ALERT_WINDOW_HEIGHT - ALERT_MARGIN;
   }
 
-  return { x, y, width: ALERT_SQUARE_SIZE, height: ALERT_SQUARE_SIZE };
+  return { x, y, width: ALERT_WINDOW_WIDTH, height: ALERT_WINDOW_HEIGHT };
 }
 
 function createAlertWindow(): BrowserWindow {
-  const bounds = computeAlertBounds();
+  const bounds = computeAlertBounds(getActiveDisplay());
   const win = new BrowserWindow({
     ...bounds,
     frame: false,
@@ -201,22 +219,223 @@ function createAlertWindow(): BrowserWindow {
   return win;
 }
 
+function createBuzzBorderWindow(): BrowserWindow {
+  const area = getActiveDisplay().workArea;
+  const win = new BrowserWindow({
+    x: area.x,
+    y: area.y,
+    width: area.width,
+    height: area.height,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "..", "preload", "buzzPreload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  win.setIgnoreMouseEvents(true);
+
+  try {
+    win.setAlwaysOnTop(true, "screen-saver");
+  } catch {
+    win.setAlwaysOnTop(true);
+  }
+
+  try {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {
+    try {
+      win.setVisibleOnAllWorkspaces(true);
+    } catch {
+      // ignore
+    }
+  }
+
+  win.loadFile(path.join(__dirname, "..", "renderer", "buzzBorder.html"));
+
+  win.on("closed", () => {
+    buzzBorderWindow = null;
+  });
+
+  return win;
+}
+
+function stopWindowShake(): void {
+  if (shakeInterval) {
+    clearInterval(shakeInterval);
+    shakeInterval = null;
+  }
+}
+
+function startWindowBuzzShake(
+  baseAlertBounds: { x: number; y: number; width: number; height: number }
+): void {
+  stopWindowShake();
+
+  const mainVisible = Boolean(
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+  );
+  const baseMainBounds = mainVisible && mainWindow ? mainWindow.getBounds() : null;
+
+  const offsets = [
+    [-14, 8],
+    [14, -9],
+    [-12, -8],
+    [13, 9],
+    [-11, 7],
+    [11, -7],
+    [-9, -6],
+    [9, 6],
+    [-8, 5],
+    [8, -5],
+    [-6, -4],
+    [6, 4],
+    [-5, 3],
+    [5, -3],
+    [-3, -2],
+    [3, 2],
+    [0, 0],
+  ];
+
+  let step = 0;
+  shakeInterval = setInterval(() => {
+    if (step >= offsets.length) {
+      stopWindowShake();
+      if (alertWindow && !alertWindow.isDestroyed()) {
+        alertWindow.setBounds(baseAlertBounds);
+      }
+      if (baseMainBounds && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+        mainWindow.setBounds(baseMainBounds);
+      }
+      return;
+    }
+
+    const [dx, dy] = offsets[step];
+    step += 1;
+
+    if (alertWindow && !alertWindow.isDestroyed() && alertWindow.isVisible()) {
+      alertWindow.setBounds({
+        x: baseAlertBounds.x + dx,
+        y: baseAlertBounds.y + dy,
+        width: baseAlertBounds.width,
+        height: baseAlertBounds.height,
+      });
+    }
+
+    if (baseMainBounds && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.setBounds({
+        x: baseMainBounds.x + Math.round(dx * 0.7),
+        y: baseMainBounds.y + Math.round(dy * 0.7),
+        width: baseMainBounds.width,
+        height: baseMainBounds.height,
+      });
+    }
+  }, 36);
+}
+
+function triggerBuzzBorderOverlay(display: Electron.Display, color: string): void {
+  if (!buzzBorderWindow || buzzBorderWindow.isDestroyed()) {
+    buzzBorderWindow = createBuzzBorderWindow();
+  }
+
+  const area = display.workArea;
+  buzzBorderWindow.setBounds({
+    x: area.x,
+    y: area.y,
+    width: area.width,
+    height: area.height,
+  });
+  buzzBorderWindow.setIgnoreMouseEvents(true);
+
+  const showBorder = () => {
+    if (!buzzBorderWindow || buzzBorderWindow.isDestroyed()) return;
+    buzzBorderWindow.webContents.send("buzz:trigger", color);
+    buzzBorderWindow.showInactive();
+
+    if (buzzHideTimer) {
+      clearTimeout(buzzHideTimer);
+    }
+    buzzHideTimer = setTimeout(() => {
+      if (buzzBorderWindow && !buzzBorderWindow.isDestroyed()) {
+        buzzBorderWindow.hide();
+      }
+    }, 900);
+  };
+
+  if (buzzBorderWindow.webContents.isLoading()) {
+    buzzBorderWindow.webContents.once("did-finish-load", showBorder);
+  } else {
+    showBorder();
+  }
+}
+
 function hideAlertOverlay(): void {
+  stopWindowShake();
   if (alertHideTimer) {
     clearTimeout(alertHideTimer);
     alertHideTimer = null;
   }
+  if (buzzHideTimer) {
+    clearTimeout(buzzHideTimer);
+    buzzHideTimer = null;
+  }
   if (alertWindow && !alertWindow.isDestroyed()) {
     alertWindow.hide();
   }
+  if (buzzBorderWindow && !buzzBorderWindow.isDestroyed()) {
+    buzzBorderWindow.hide();
+  }
 }
 
-function triggerRedFlashOverlay(durationMs = config.alertDurationMs): void {
+function resolveAlertVisual(
+  senderName: string,
+  fromId?: string,
+  overrides?: {
+    shape?: AlertShape;
+    color?: string;
+    badgeLabel?: string;
+    buzz?: boolean;
+    buzzSound?: boolean;
+  }
+): AlertVisualPayload {
+  const badge: PeerBadge | undefined = fromId ? config.peerBadges[fromId] : undefined;
+  const shape = overrides?.shape ?? badge?.shape ?? config.alertShape;
+  const color = overrides?.color ?? badge?.color ?? config.alertColor ?? DEFAULT_ALERT_COLOR;
+  const badgeLabel = overrides?.badgeLabel !== undefined ? overrides.badgeLabel : badge?.label;
+  const buzz = overrides?.buzz ?? config.buzzEnabled;
+  const buzzSound = overrides?.buzzSound ?? (buzz && config.buzzSoundEnabled);
+
+  return {
+    senderName: senderName || "Alguien",
+    durationMs: config.alertDurationMs,
+    shape,
+    color,
+    badgeLabel,
+    buzz,
+    buzzSound,
+  };
+}
+
+function triggerVisualAlert(payload: AlertVisualPayload): void {
   if (!alertWindow || alertWindow.isDestroyed()) {
     alertWindow = createAlertWindow();
   }
 
-  const bounds = computeAlertBounds();
+  const display = getActiveDisplay();
+  const bounds = computeAlertBounds(display);
   alertWindow.setBounds(bounds);
 
   try {
@@ -227,15 +446,20 @@ function triggerRedFlashOverlay(durationMs = config.alertDurationMs): void {
 
   const showAndFlash = () => {
     if (!alertWindow || alertWindow.isDestroyed()) return;
-    alertWindow.webContents.send("alert:flash", durationMs);
+    alertWindow.webContents.send("alert:flash", payload);
     alertWindow.showInactive();
+
+    if (payload.buzz) {
+      startWindowBuzzShake(bounds);
+      triggerBuzzBorderOverlay(display, payload.color);
+    }
 
     if (alertHideTimer) {
       clearTimeout(alertHideTimer);
     }
     alertHideTimer = setTimeout(() => {
       hideAlertOverlay();
-    }, durationMs);
+    }, payload.durationMs);
   };
 
   if (alertWindow.webContents.isLoading()) {
@@ -285,16 +509,20 @@ function updateTrayUi(): void {
 
   const peerItems: Electron.MenuItemConstructorOptions[] =
     snap.peers.length > 0
-      ? snap.peers.slice(0, 10).map((peer) => ({
-          label: `Llamar a ${peer.name}`,
-          click: () => {
-            if (!transport) return;
-            transport
-              .sendBuzz(peer.id)
-              .then(() => sendToast("success", `Alerta enviada a ${peer.name}`))
-              .catch((err) => sendToast("error", String(err?.message ?? err)));
-          },
-        }))
+      ? snap.peers.slice(0, 10).map((peer) => {
+          const badge = config.peerBadges[peer.id];
+          const prefix = badge?.label ? `${badge.label} ` : "";
+          return {
+            label: `Llamar a ${prefix}${peer.name}`,
+            click: () => {
+              if (!transport) return;
+              transport
+                .sendBuzz(peer.id)
+                .then(() => sendToast("success", `Alerta enviada a ${peer.name}`))
+                .catch((err) => sendToast("error", String(err?.message ?? err)));
+            },
+          };
+        })
       : [{ label: "Nadie online todavia", enabled: false }];
 
   const menu = Menu.buildFromTemplate([
@@ -310,8 +538,18 @@ function updateTrayUi(): void {
       submenu: peerItems,
     },
     {
-      label: "Probar cuadrado rojo",
-      click: () => triggerRedFlashOverlay(),
+      label: config.buzzEnabled ? "Zumbido de pantalla: ACTIVADO" : "Zumbido de pantalla: desactivado",
+      type: "checkbox",
+      checked: config.buzzEnabled,
+      click: (item) => {
+        config = { ...config, buzzEnabled: item.checked };
+        saveConfig(configPath, config);
+        broadcastState();
+      },
+    },
+    {
+      label: "Probar alerta",
+      click: () => triggerVisualAlert(resolveAlertVisual(config.name || "Prueba")),
     },
     { type: "separator" },
     {
@@ -411,7 +649,7 @@ async function restartTransport(): Promise<void> {
   transport.on("buzz", (alert: BuzzAlert) => {
     store.addAlert(alert);
     broadcastState();
-    triggerRedFlashOverlay(config.alertDurationMs);
+    triggerVisualAlert(resolveAlertVisual(alert.fromName, alert.fromId));
   });
 
   transport.on("reply", (reply) => {
@@ -479,6 +717,25 @@ function setupIpc(): void {
           ? partial.alertPosition
           : config.alertPosition;
 
+      const nextShape = isValidAlertShape(partial.alertShape)
+        ? partial.alertShape
+        : config.alertShape;
+
+      const nextColor = sanitizeHexColor(partial.alertColor) ?? config.alertColor;
+
+      const nextBuzzEnabled =
+        typeof partial.buzzEnabled === "boolean" ? partial.buzzEnabled : config.buzzEnabled;
+
+      const nextBuzzSoundEnabled =
+        typeof partial.buzzSoundEnabled === "boolean"
+          ? partial.buzzSoundEnabled
+          : config.buzzSoundEnabled;
+
+      const nextPeerBadges =
+        partial.peerBadges !== undefined
+          ? sanitizePeerBadgesMap(partial.peerBadges)
+          : config.peerBadges;
+
       const transportChanged =
         nextMode !== config.mode ||
         nextServerUrl !== config.serverUrl ||
@@ -501,6 +758,11 @@ function setupIpc(): void {
         lanPort: nextLanPort,
         alertDurationMs: nextDuration,
         alertPosition: nextPosition,
+        alertShape: nextShape,
+        alertColor: nextColor,
+        buzzEnabled: nextBuzzEnabled,
+        buzzSoundEnabled: nextBuzzSoundEnabled,
+        peerBadges: nextPeerBadges,
       };
 
       saveConfig(configPath, config);
@@ -524,6 +786,29 @@ function setupIpc(): void {
       };
     }
   });
+
+  ipcMain.handle(
+    "badge:save",
+    (_event, payload: { peerId: string; badge: PeerBadge | null }) => {
+      const peerId = typeof payload?.peerId === "string" ? payload.peerId.trim() : "";
+      if (!peerId) {
+        return { ok: false, error: "Usuario invalido." };
+      }
+
+      const nextBadges = { ...config.peerBadges };
+      const cleanBadge = payload.badge ? sanitizePeerBadge(payload.badge) : null;
+      if (cleanBadge) {
+        nextBadges[peerId] = cleanBadge;
+      } else {
+        delete nextBadges[peerId];
+      }
+
+      config = { ...config, peerBadges: nextBadges };
+      saveConfig(configPath, config);
+      broadcastState();
+      return { ok: true, state: getStatePayload() };
+    }
+  );
 
   ipcMain.handle(
     "buzz:send",
@@ -573,10 +858,28 @@ function setupIpc(): void {
     return { ok: true };
   });
 
-  ipcMain.handle("alert:test", () => {
-    triggerRedFlashOverlay(config.alertDurationMs);
-    return { ok: true };
-  });
+  ipcMain.handle(
+    "alert:test",
+    (
+      _event,
+      options?: {
+        senderName?: string;
+        shape?: AlertShape;
+        color?: string;
+        badgeLabel?: string;
+        buzz?: boolean;
+        buzzSound?: boolean;
+      }
+    ) => {
+      const visual = resolveAlertVisual(
+        options?.senderName || config.name || "Companero",
+        undefined,
+        options
+      );
+      triggerVisualAlert(visual);
+      return { ok: true };
+    }
+  );
 
   ipcMain.handle("window:hide", () => {
     mainWindow?.hide();
@@ -608,6 +911,7 @@ app.whenReady().then(async () => {
 
   mainWindow = createMainWindow();
   alertWindow = createAlertWindow();
+  buzzBorderWindow = createBuzzBorderWindow();
 
   await restartTransport();
 

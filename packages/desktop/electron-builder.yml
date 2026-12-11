@@ -4,6 +4,7 @@ executableName: damebola
 copyright: Copyright © 2026 DameBola Contributors
 electronVersion: "35.7.5"
 npmRebuild: false
+afterPack: scripts/after-pack.cjs
 directories:
   output: ../../release
   buildResources: assets
