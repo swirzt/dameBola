@@ -21,7 +21,7 @@
   };
 
   let currentState = null;
-  let activeView = "main"; // "onboarding" | "main" | "settings"
+  let activeView = null; // null | "onboarding" | "main" | "settings"
   let searchQuery = "";
   let selectedCfgColor = "#ff1e1e";
   let editingBadgePeer = null; // { id, name }
@@ -441,7 +441,7 @@
       return;
     }
 
-    if (activeView === "onboarding") {
+    if (activeView !== "settings") {
       setVisibleView("main");
     }
 
@@ -654,7 +654,12 @@
     showToast(payload.type, payload.text);
   });
 
-  api.getState().then((state) => {
-    render(state);
-  });
+  api.getState()
+    .then((state) => {
+      render(state);
+    })
+    .catch((err) => {
+      setVisibleView("main");
+      showToast("error", `Error cargando estado: ${err?.message || err}`);
+    });
 })();

@@ -910,11 +910,6 @@ app.whenReady().then(async () => {
   registerAppShortcut();
 
   mainWindow = createMainWindow();
-  alertWindow = createAlertWindow();
-  buzzBorderWindow = createBuzzBorderWindow();
-
-  await restartTransport();
-
   if (!config.startMinimized || !config.name) {
     mainWindow.once("ready-to-show", () => {
       if (!config.startMinimized || !config.name) {
@@ -922,6 +917,11 @@ app.whenReady().then(async () => {
       }
     });
   }
+
+  alertWindow = createAlertWindow();
+  buzzBorderWindow = createBuzzBorderWindow();
+
+  await restartTransport();
 });
 
 app.on("activate", () => {
