@@ -5,7 +5,7 @@ COPY package.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
 COPY packages/server/package.json packages/server/tsconfig.json ./packages/server/
 
-RUN npm install --workspace=@damebola/shared --workspace=@damebola/server
+RUN npm install --include-workspace-root --workspace=@damebola/shared --workspace=@damebola/server
 
 COPY packages/shared/src ./packages/shared/src
 COPY packages/server/src ./packages/server/src
@@ -17,11 +17,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV DAMEBOLA_PORT=4567
 
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages/shared/package.json ./packages/shared/
+COPY package.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/server/package.json ./packages/server/
+
+RUN npm install --omit=dev --workspace=@damebola/shared --workspace=@damebola/server
+
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
-COPY --from=builder /app/packages/server/package.json ./packages/server/
 COPY --from=builder /app/packages/server/dist ./packages/server/dist
 COPY packages/server/public ./packages/server/public
 
