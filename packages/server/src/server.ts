@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -18,11 +20,22 @@ export interface DameBolaServerOptions {
   port?: number;
   host?: string;
   token?: string;
+  publicDir?: string;
   heartbeatIntervalMs?: number;
   maxBuzzPerWindow?: number;
   buzzWindowMs?: number;
   logger?: (msg: string) => void;
 }
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+};
 
 interface ConnectedClient {
   ws: WebSocket;
@@ -39,6 +52,7 @@ export class DameBolaServer {
   private readonly host: string;
   private readonly requestedPort: number;
   private readonly token: string;
+  private readonly publicDir: string;
   private readonly heartbeatIntervalMs: number;
   private readonly maxBuzzPerWindow: number;
   private readonly buzzWindowMs: number;
@@ -54,6 +68,7 @@ export class DameBolaServer {
     this.host = options.host ?? "0.0.0.0";
     this.requestedPort = options.port ?? DEFAULT_SERVER_PORT;
     this.token = (options.token ?? "").trim();
+    this.publicDir = path.resolve(options.publicDir ?? path.join(__dirname, "..", "public"));
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
     this.maxBuzzPerWindow = options.maxBuzzPerWindow ?? 15;
     this.buzzWindowMs = options.buzzWindowMs ?? 10_000;
@@ -88,16 +103,7 @@ export class DameBolaServer {
     this.startedAt = Date.now();
 
     this.httpServer = http.createServer((req, res) => {
-      const urlPath = (req.url ?? "/").split("?")[0];
-      if (urlPath === "/health") {
-        const stats = this.getStats();
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, ...stats }));
-        return;
-      }
-
-      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("DameBola Server activo. Conecta tu app con --server ws://<host>:<puerto>\n");
+      this.handleHttpRequest(req, res);
     });
 
     this.wss = new WebSocketServer({
@@ -206,6 +212,82 @@ export class DameBolaServer {
       await new Promise<void>((resolve) => this.httpServer!.close(() => resolve()));
       this.httpServer = null;
     }
+  }
+
+  private handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const method = req.method ?? "GET";
+    if (method !== "GET" && method !== "HEAD") {
+      res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Method Not Allowed");
+      return;
+    }
+
+    let urlPath = "/";
+    try {
+      urlPath = new URL(req.url ?? "/", "http://localhost").pathname;
+    } catch {
+      urlPath = "/";
+    }
+
+    if (urlPath === "/health") {
+      const stats = this.getStats();
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(method === "HEAD" ? undefined : JSON.stringify({ ok: true, ...stats }));
+      return;
+    }
+
+    if (urlPath === "/api/config") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(
+        method === "HEAD"
+          ? undefined
+          : JSON.stringify({ authRequired: Boolean(this.token), defaultRoom: DEFAULT_ROOM })
+      );
+      return;
+    }
+
+    const relativePath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+    const resolved = path.resolve(this.publicDir, relativePath);
+
+    // Prevent path traversal outside publicDir
+    if (
+      resolved !== this.publicDir &&
+      !resolved.startsWith(`${this.publicDir}${path.sep}`)
+    ) {
+      res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Forbidden");
+      return;
+    }
+
+    let filePath = resolved;
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      // Fallback to index.html for clean routes without file extension
+      if (!path.extname(relativePath)) {
+        filePath = path.join(this.publicDir, "index.html");
+      } else {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Not Found");
+        return;
+      }
+    }
+
+    if (!fs.existsSync(filePath)) {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("DameBola Server activo.\n");
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+    const cacheControl = ext === ".html" || ext === ".js" || ext === ".css" ? "no-cache" : "public, max-age=3600";
+
+    const content = fs.readFileSync(filePath);
+    res.writeHead(200, {
+      "Content-Type": contentType,
+      "Content-Length": content.length,
+      "Cache-Control": cacheControl,
+    });
+    res.end(method === "HEAD" ? undefined : content);
   }
 
   private isAuthorized(req: http.IncomingMessage): boolean {

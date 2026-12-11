@@ -1,7 +1,7 @@
 services:
-  damebola-server:
-    build: .
-    container_name: damebola-server
+  damebola:
+    image: ghcr.io/swirzt/damebola:latest
+    container_name: damebola
     restart: unless-stopped
     ports:
       - "${DAMEBOLA_PORT:-4567}:4567"

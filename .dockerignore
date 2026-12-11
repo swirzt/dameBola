@@ -1,0 +1,8 @@
+node_modules/
+.git/
+release/
+packages/desktop/
+tests/
+*.log
+.DS_Store
+.env

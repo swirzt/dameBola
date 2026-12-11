@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>DameBola</title>
+    <link rel="icon" id="dynamic-favicon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="buzz-border" class="buzz-border hidden" aria-hidden="true"></div>
+
+    <!-- Overlay visual de alerta (figura + nombre fijo arriba) -->
+    <div id="alert-overlay" class="alert-overlay hidden" role="dialog" aria-live="assertive">
+      <div id="alert-overlay-card" class="alert-overlay-card">
+        <div class="sender-banner">
+          <span id="overlay-badge" class="sender-badge hidden"></span>
+          <span id="overlay-sender-name" class="sender-name">Alguien</span>
+        </div>
+
+        <div id="overlay-shape-stage" class="shape-stage flashing">
+          <svg class="shape-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect id="ov-shape-square" class="shape-node" x="16" y="16" width="128" height="128" rx="22" ry="22" />
+            <circle id="ov-shape-circle" class="shape-node hidden" cx="80" cy="80" r="64" />
+            <polygon
+              id="ov-shape-star"
+              class="shape-node hidden"
+              points="80,10 100,56 150,60 112,93 124,143 80,117 36,143 48,93 10,60 60,56"
+              stroke-linejoin="round"
+            />
+            <polygon
+              id="ov-shape-triangle"
+              class="shape-node hidden"
+              points="80,14 148,138 12,138"
+              stroke-linejoin="round"
+            />
+            <path
+              id="ov-shape-heart"
+              class="shape-node hidden"
+              d="M80 142 C76 138 18 100 18 56 C18 32 36 16 56 16 C68 16 76 23 80 32 C84 23 92 16 104 16 C124 16 142 32 142 56 C142 100 84 138 80 142 Z"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+
+        <div class="overlay-actions">
+          <button type="button" id="btn-overlay-reply" class="btn btn-primary btn-small">
+            Ya voy 👋
+          </button>
+          <button type="button" id="btn-overlay-close" class="btn btn-secondary btn-small">
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="app" class="app-shell">
+      <!-- Onboarding -->
+      <section id="onboarding-view" class="view onboarding-view hidden">
+        <div class="onboarding-card">
+          <div class="brand-badge">
+            <span class="pulse-square"></span>
+          </div>
+          <h1>DameBola</h1>
+          <p class="subtitle">
+            Llamale la atencion a tus companeros con auriculares directo desde el navegador.
+          </p>
+
+          <form id="onboarding-form" class="form-stack">
+            <label class="field">
+              <span>Tu nombre</span>
+              <input
+                id="ob-name"
+                type="text"
+                maxlength="40"
+                placeholder="Ej: Nico, Sofi, Lucas..."
+                required
+                autofocus
+              />
+            </label>
+
+            <label class="field">
+              <span>Sala / Equipo</span>
+              <input
+                id="ob-room"
+                type="text"
+                maxlength="40"
+                placeholder="oficina"
+                value="oficina"
+              />
+            </label>
+
+            <label id="ob-token-field" class="field hidden">
+              <span>Clave de acceso</span>
+              <input id="ob-token" type="password" placeholder="Token del servidor" />
+            </label>
+
+            <p id="ob-error" class="form-error hidden"></p>
+
+            <button type="submit" class="btn btn-primary btn-full">
+              Entrar
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Vista principal -->
+      <section id="main-view" class="view hidden">
+        <header class="topbar">
+          <div class="user-info">
+            <div class="title-row">
+              <span id="status-dot" class="status-dot status-disconnected"></span>
+              <strong id="header-name">Usuario</strong>
+              <span id="room-chip" class="room-chip">#oficina</span>
+            </div>
+            <div id="header-subtitle" class="status-text">Conectando...</div>
+          </div>
+
+          <div class="topbar-actions">
+            <button
+              id="btn-pip"
+              class="pill-toggle hidden"
+              title="Abrir mini ventana flotante siempre visible encima de tus apps"
+            >
+              🪟 <span>Flotante</span>
+            </button>
+            <button
+              id="btn-quick-buzz"
+              class="pill-toggle"
+              title="Activar o desactivar zumbido de pantalla"
+            >
+              📳 <span id="quick-buzz-label">OFF</span>
+            </button>
+            <button id="btn-share-room" class="icon-btn" title="Copiar link de la sala" aria-label="Copiar link">
+              🔗
+            </button>
+            <button id="btn-settings" class="icon-btn" title="Ajustes" aria-label="Ajustes">
+              ⚙
+            </button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- Banner de permisos de notificacion -->
+          <div id="notif-banner" class="notif-banner hidden">
+            <div class="notif-banner-text">
+              <strong>Activa las notificaciones</strong>
+              <span>Asi te avisamos encima de cualquier app aunque esta pestana este minimizada.</span>
+            </div>
+            <button type="button" id="btn-enable-notif" class="btn btn-primary btn-small">
+              Activar
+            </button>
+          </div>
+
+          <div id="notif-insecure-banner" class="notif-banner notif-banner-warn hidden">
+            <div class="notif-banner-text">
+              <strong>Notificaciones nativas requieren HTTPS</strong>
+              <span>Usa HTTPS (o el modo ventana flotante) para recibir alertas en segundo plano.</span>
+            </div>
+          </div>
+
+          <!-- Alertas recibidas -->
+          <section id="alerts-section" class="panel alerts-panel hidden">
+            <div class="section-header">
+              <h2>Te solicitan <span id="alerts-count" class="badge badge-red">0</span></h2>
+              <button id="btn-clear-alerts" class="link-btn">Limpiar</button>
+            </div>
+            <ul id="alerts-list" class="alerts-list"></ul>
+          </section>
+
+          <!-- Lista de companeros online -->
+          <section class="panel peers-panel">
+            <div class="section-header">
+              <h2>Online <span id="peers-count" class="badge">0</span></h2>
+              <input
+                id="peer-search"
+                class="search-input hidden"
+                type="search"
+                placeholder="Buscar..."
+              />
+            </div>
+
+            <ul id="peers-list" class="peers-list"></ul>
+
+            <div id="peers-empty" class="empty-state hidden">
+              <div class="empty-icon">🎧</div>
+              <p class="empty-title">Nadie online todavia en esta sala</p>
+              <p id="empty-hint" class="empty-hint">
+                Comparti el link de esta sala con tus companeros y van a aparecer aca al instante.
+              </p>
+              <button type="button" id="btn-empty-share" class="btn btn-secondary btn-small" style="margin-top: 12px;">
+                Copiar link de la sala
+              </button>
+            </div>
+          </section>
+        </main>
+
+        <footer class="footer">
+          <span id="notif-status-text" class="footer-status">Notificaciones: verificando...</span>
+          <button type="button" id="btn-test-flash" class="link-btn">Probar alerta</button>
+        </footer>
+      </section>
+
+      <!-- Vista de ajustes -->
+      <section id="settings-view" class="view hidden">
+        <header class="topbar">
+          <div class="user-info">
+            <strong class="settings-title">Ajustes</strong>
+          </div>
+          <button id="btn-settings-back" class="icon-btn" title="Volver" aria-label="Volver">
+            ✕
+          </button>
+        </header>
+
+        <form id="settings-form" class="content form-stack settings-body">
+          <label class="field">
+            <span>Tu nombre</span>
+            <input id="cfg-name" type="text" maxlength="40" required />
+          </label>
+
+          <label class="field">
+            <span>Sala / Equipo</span>
+            <input id="cfg-room" type="text" maxlength="40" placeholder="oficina" />
+          </label>
+
+          <label id="cfg-token-field" class="field hidden">
+            <span>Clave de acceso</span>
+            <input id="cfg-token" type="password" placeholder="Token del servidor" />
+          </label>
+
+          <div class="server-fields">
+            <div class="field">
+              <span>Forma de la alerta</span>
+              <div class="shape-picker" role="radiogroup">
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="square" checked />
+                  <span>■<small>Cuadrado</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="circle" />
+                  <span>●<small>Circulo</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="star" />
+                  <span>★<small>Estrella</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="triangle" />
+                  <span>▲<small>Triang.</small></span>
+                </label>
+                <label class="shape-opt">
+                  <input type="radio" name="cfg-shape" value="heart" />
+                  <span>♥<small>Corazon</small></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field">
+              <span>Color por defecto</span>
+              <div id="cfg-color-picker" class="color-picker"></div>
+            </div>
+
+            <label class="field">
+              <span>Duracion de la figura (segundos)</span>
+              <input id="cfg-alert-seconds" type="number" min="1" max="30" value="5" />
+            </label>
+
+            <label class="switch-row">
+              <input id="cfg-buzz-enabled" type="checkbox" />
+              <div>
+                <strong>Zumbido de pantalla</strong>
+                <small>Sacude la alerta y hace vibrar el borde de la pantalla al recibir un pedido</small>
+              </div>
+            </label>
+
+            <label id="cfg-buzz-sound-row" class="switch-row">
+              <input id="cfg-buzz-sound" type="checkbox" checked />
+              <div>
+                <strong>Sonido del zumbido</strong>
+                <small>Reproduce un zumbido corto cuando esta activado</small>
+              </div>
+            </label>
+
+            <label class="switch-row">
+              <input id="cfg-aggressive-alert" type="checkbox" />
+              <div>
+                <strong>Alerta agresiva del navegador (alert)</strong>
+                <small>Lanza un popup bloqueante del navegador para forzar atencion en la barra de tareas</small>
+              </div>
+            </label>
+          </div>
+
+          <p id="cfg-error" class="form-error hidden"></p>
+
+          <div class="settings-actions">
+            <button type="button" id="btn-cfg-test" class="btn btn-secondary">
+              Probar alerta
+            </button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Modal de distintivo por usuario -->
+      <div id="badge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="badge-form" class="modal-card form-stack">
+          <div class="modal-header">
+            <strong id="badge-modal-title">Distintivo</strong>
+            <button type="button" id="btn-badge-close" class="icon-btn" aria-label="Cerrar">
+              ✕
+            </button>
+          </div>
+
+          <p class="modal-hint">
+            Personaliza la figura, color o etiqueta que aparece cuando esta persona te pide bola.
+          </p>
+
+          <div class="field">
+            <span>Figura especifica</span>
+            <select id="badge-shape">
+              <option value="">Usar mi forma por defecto</option>
+              <option value="square">■ Cuadrado</option>
+              <option value="circle">● Circulo</option>
+              <option value="star">★ Estrella</option>
+              <option value="triangle">▲ Triangulo</option>
+              <option value="heart">♥ Corazon</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <span>Color especifico</span>
+            <div id="badge-color-picker" class="color-picker"></div>
+          </div>
+
+          <label class="field">
+            <span>Etiqueta o emoji (opcional)</span>
+            <input
+              id="badge-label"
+              type="text"
+              maxlength="16"
+              placeholder="Ej: 👑, 🔥, ☕, Lead, Mate..."
+            />
+          </label>
+
+          <div id="badge-emoji-presets" class="preset-chips">
+            <button type="button" class="chip" data-emoji="👑">👑</button>
+            <button type="button" class="chip" data-emoji="🔥">🔥</button>
+            <button type="button" class="chip" data-emoji="⚡">⚡</button>
+            <button type="button" class="chip" data-emoji="☕">☕</button>
+            <button type="button" class="chip" data-emoji="🚀">🚀</button>
+            <button type="button" class="chip" data-emoji="🎯">🎯</button>
+            <button type="button" class="chip" data-emoji="🚨">🚨</button>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="btn-badge-clear" class="link-btn danger-link">
+              Quitar
+            </button>
+            <div class="modal-actions-right">
+              <button type="button" id="btn-badge-preview" class="btn btn-secondary btn-small">
+                Probar
+              </button>
+              <button type="submit" class="btn btn-primary btn-small">Guardar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
