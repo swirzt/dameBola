@@ -51,7 +51,23 @@ export { DameBolaServer } from "./server";
 
 if (require.main === module) {
   const { port, host, token } = parseServerArgs(process.argv.slice(2));
-  const server = new DameBolaServer({ port, host, token });
+  const extraBannedWords = (process.env.DAMEBOLA_BANNED_WORDS || "")
+    .split(",")
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const muteDurationSec = Number(process.env.DAMEBOLA_MUTE_DURATION_SEC || 0);
+
+  const server = new DameBolaServer({
+    port,
+    host,
+    token,
+    moderation: {
+      extraBannedWords,
+      ...(Number.isFinite(muteDurationSec) && muteDurationSec >= 10
+        ? { reportBanDurationMs: muteDurationSec * 1000 }
+        : {}),
+    },
+  });
 
   const shutdown = async () => {
     console.log("\n[damebola-server] Apagando servidor...");

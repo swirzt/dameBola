@@ -16,6 +16,7 @@ import {
   sanitizeName,
   sanitizeRoom,
 } from "@damebola/shared";
+import { ModerationManager, ModerationOptions, formatDurationEs } from "./moderation";
 
 export interface DameBolaServerOptions {
   port?: number;
@@ -23,8 +24,7 @@ export interface DameBolaServerOptions {
   token?: string;
   publicDir?: string;
   heartbeatIntervalMs?: number;
-  maxBuzzPerWindow?: number;
-  buzzWindowMs?: number;
+  moderation?: ModerationOptions;
   logger?: (msg: string) => void;
 }
 
@@ -55,13 +55,13 @@ export class DameBolaServer {
   private readonly token: string;
   private readonly publicDir: string;
   private readonly heartbeatIntervalMs: number;
-  private readonly maxBuzzPerWindow: number;
-  private readonly buzzWindowMs: number;
+  private readonly moderation: ModerationManager;
   private readonly log: (msg: string) => void;
 
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private readonly unmuteTimers = new Map<string, NodeJS.Timeout>();
   private readonly clients = new Map<WebSocket, ConnectedClient>();
   private startedAt = Date.now();
 
@@ -71,8 +71,7 @@ export class DameBolaServer {
     this.token = (options.token ?? "").trim();
     this.publicDir = path.resolve(options.publicDir ?? path.join(__dirname, "..", "public"));
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
-    this.maxBuzzPerWindow = options.maxBuzzPerWindow ?? 15;
-    this.buzzWindowMs = options.buzzWindowMs ?? 10_000;
+    this.moderation = new ModerationManager(options.moderation);
     this.log = options.logger ?? ((msg) => console.log(`[damebola-server] ${msg}`));
   }
 
@@ -194,6 +193,11 @@ export class DameBolaServer {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+
+    for (const timer of this.unmuteTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.unmuteTimers.clear();
 
     for (const ws of this.clients.keys()) {
       try {
@@ -383,6 +387,16 @@ export class DameBolaServer {
           peers: this.getPeersForRoom(client.room),
         });
 
+        const activeMute = this.moderation.getActiveMute(client.id, client.room, client.name);
+        if (activeMute) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "mute_status",
+            mutedUntil: activeMute.mutedUntil,
+            reason: activeMute.reason,
+          });
+        }
+
         if (prevRoom && prevRoom !== client.room) {
           this.broadcastPeers(prevRoom);
         }
@@ -412,13 +426,31 @@ export class DameBolaServer {
         const toId = typeof data.toId === "string" ? data.toId : "";
         if (!toId || toId === client.id) return;
 
-        if (!this.checkRateLimit(client)) {
+        const message = sanitizeMessage(data.message);
+        const isBroadcast = toId === BROADCAST_TARGET_ID;
+
+        const modResult = this.moderation.checkBuzz(client.id, client.room, client.name, {
+          isBroadcast,
+          message,
+        });
+
+        if (!modResult.allowed) {
           this.send(client.ws, {
             v: PROTOCOL_VERSION,
             type: "error",
-            code: "RATE_LIMIT",
-            message: "Espera unos segundos antes de volver a mandar otra alerta.",
+            code: modResult.code,
+            message: modResult.message,
+            mutedUntil: modResult.mutedUntil,
           });
+
+          if (modResult.newlyMuted && modResult.mutedUntil) {
+            this.notifyMutedClient(client, modResult.mutedUntil, modResult.reason ?? "Ban temporal");
+            this.broadcastRoomNotice(client.room, {
+              level: "warn",
+              message: `🔇 ${client.name} recibio un ban temporal (${modResult.reason}). Solo puede recibir alertas.`,
+              targetId: client.id,
+            });
+          }
           return;
         }
 
@@ -426,10 +458,9 @@ export class DameBolaServer {
           typeof data.alertId === "string" && data.alertId.trim()
             ? data.alertId.trim().slice(0, 64)
             : randomUUID();
-        const message = sanitizeMessage(data.message);
         const timestamp = Date.now();
 
-        if (toId === BROADCAST_TARGET_ID) {
+        if (isBroadcast) {
           const targets: ConnectedClient[] = [];
           for (const other of this.clients.values()) {
             if (other.joined && other.room === client.room && other.id !== client.id) {
@@ -489,8 +520,99 @@ export class DameBolaServer {
         return;
       }
 
+      case "report_mute": {
+        if (!client.joined) return;
+        const targetId = typeof data.targetId === "string" ? data.targetId.trim() : "";
+        if (!targetId || targetId === client.id) return;
+
+        // Muted users cannot initiate vote bans against others
+        const voterMute = this.moderation.getActiveMute(client.id, client.room, client.name);
+        if (voterMute) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "MUTED",
+            message: "No podes votar mientras estas en ban temporal.",
+            mutedUntil: voterMute.mutedUntil,
+          });
+          return;
+        }
+
+        const target = this.findClientById(targetId, client.room);
+        if (!target) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "PEER_OFFLINE",
+            message: "Esa persona ya no esta conectada.",
+          });
+          return;
+        }
+
+        const existingTargetMute = this.moderation.getActiveMute(
+          target.id,
+          target.room,
+          target.name
+        );
+        if (existingTargetMute) {
+          const remSec = Math.max(1, Math.ceil((existingTargetMute.mutedUntil - Date.now()) / 1000));
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "room_notice",
+            level: "info",
+            message: `${target.name} ya esta baneado por ${formatDurationEs(remSec)}.`,
+            targetId: target.id,
+          });
+          return;
+        }
+
+        const roomPeerCount = this.getPeersForRoom(client.room).length;
+        const voteResult = this.moderation.registerReportVote(
+          client.id,
+          target.id,
+          client.room,
+          target.name,
+          roomPeerCount
+        );
+
+        if (voteResult.banned && voteResult.mutedUntil) {
+          const reason = voteResult.reason ?? "Ban temporal por mayoria de votos";
+          this.log(`! ${target.name} baneado en #${client.room} por mayoria (${voteResult.votes}/${voteResult.required})`);
+          this.notifyMutedClient(target, voteResult.mutedUntil, reason);
+          this.broadcastRoomNotice(client.room, {
+            level: "warn",
+            message: `🔨 ${target.name} fue baneado por 5 min por mayoria (${voteResult.votes}/${voteResult.required}). Solo puede recibir alertas.`,
+            targetId: target.id,
+            votes: voteResult.votes,
+            required: voteResult.required,
+          });
+        } else {
+          this.broadcastRoomNotice(client.room, {
+            level: "info",
+            message: `🗳️ Voto para banear a ${target.name}: ${voteResult.votes}/${voteResult.required} necesarios (mitad + 1).`,
+            targetId: target.id,
+            votes: voteResult.votes,
+            required: voteResult.required,
+          });
+        }
+        return;
+      }
+
       case "reply": {
         if (!client.joined) return;
+        const activeMute = this.moderation.getActiveMute(client.id, client.room, client.name);
+        if (activeMute) {
+          const remSec = Math.max(1, Math.ceil((activeMute.mutedUntil - Date.now()) / 1000));
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "error",
+            code: "MUTED",
+            message: `Estas en ban temporal (${formatDurationEs(remSec)}). Solo podes recibir alertas.`,
+            mutedUntil: activeMute.mutedUntil,
+          });
+          return;
+        }
+
         const toId = typeof data.toId === "string" ? data.toId : "";
         const alertId = typeof data.alertId === "string" ? data.alertId.slice(0, 64) : "";
         const text = sanitizeMessage(data.text) ?? "Ya voy!";
@@ -515,14 +637,54 @@ export class DameBolaServer {
     }
   }
 
-  private checkRateLimit(client: ConnectedClient): boolean {
-    const now = Date.now();
-    client.buzzTimestamps = client.buzzTimestamps.filter((ts) => now - ts < this.buzzWindowMs);
-    if (client.buzzTimestamps.length >= this.maxBuzzPerWindow) {
-      return false;
+  private notifyMutedClient(target: ConnectedClient, mutedUntil: number, reason: string): void {
+    this.send(target.ws, {
+      v: PROTOCOL_VERSION,
+      type: "mute_status",
+      mutedUntil,
+      reason,
+    });
+    this.broadcastPeers(target.room);
+
+    const prevTimer = this.unmuteTimers.get(target.id);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    const delayMs = Math.max(50, mutedUntil - Date.now() + 100);
+    const timer = setTimeout(() => {
+      this.unmuteTimers.delete(target.id);
+      const current = this.findClientById(target.id, target.room);
+      if (current) {
+        this.send(current.ws, {
+          v: PROTOCOL_VERSION,
+          type: "mute_status",
+          mutedUntil: 0,
+          reason: "",
+        });
+      }
+      this.broadcastPeers(target.room);
+    }, delayMs);
+    timer.unref();
+    this.unmuteTimers.set(target.id, timer);
+  }
+
+  private broadcastRoomNotice(
+    room: string,
+    payload: { level: "info" | "warn"; message: string; targetId?: string; votes?: number; required?: number }
+  ): void {
+    const msg: ServerToClientMessage = {
+      v: PROTOCOL_VERSION,
+      type: "room_notice",
+      level: payload.level,
+      message: payload.message,
+      targetId: payload.targetId,
+      votes: payload.votes,
+      required: payload.required,
+    };
+    for (const client of this.clients.values()) {
+      if (client.joined && client.room === room) {
+        this.send(client.ws, msg);
+      }
     }
-    client.buzzTimestamps.push(now);
-    return true;
   }
 
   private findClientById(id: string, room: string): ConnectedClient | undefined {
@@ -536,13 +698,16 @@ export class DameBolaServer {
 
   private getPeersForRoom(room: string): Peer[] {
     const peers: Peer[] = [];
+    const now = Date.now();
     for (const client of this.clients.values()) {
       if (client.joined && client.room === room) {
+        const mute = this.moderation.getActiveMute(client.id, client.room, client.name, now);
         peers.push({
           id: client.id,
           name: client.name,
           room: client.room,
           lastSeen: client.lastSeen,
+          ...(mute ? { mutedUntil: mute.mutedUntil } : {}),
         });
       }
     }

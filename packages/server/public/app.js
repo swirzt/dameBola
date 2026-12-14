@@ -161,6 +161,9 @@
   let pingTimer = null;
   let pipWindow = null;
   let pipAlertTimer = null;
+  let mutedUntil = 0;
+  let muteReason = "";
+  let muteTickTimer = null;
   const cooldownMap = new Map();
 
   const els = {
@@ -214,6 +217,9 @@
     notifInsecureBanner: document.getElementById("notif-insecure-banner"),
     btnEnableNotif: document.getElementById("btn-enable-notif"),
     notifStatusText: document.getElementById("notif-status-text"),
+    muteBanner: document.getElementById("mute-banner"),
+    muteCountdown: document.getElementById("mute-countdown"),
+    muteReasonEl: document.getElementById("mute-reason"),
 
     alertsSection: document.getElementById("alerts-section"),
     alertsCount: document.getElementById("alerts-count"),
@@ -298,6 +304,58 @@
     const mins = Math.floor(diffSec / 60);
     if (mins < 60) return `hace ${mins} min`;
     return `hace ${Math.floor(mins / 60)}h`;
+  }
+
+  function isSelfMuted() {
+    return mutedUntil > Date.now();
+  }
+
+  function formatCountdown(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateMuteUi() {
+    const remaining = mutedUntil - Date.now();
+    if (remaining > 0) {
+      els.muteBanner.classList.remove("hidden");
+      els.muteCountdown.textContent = formatCountdown(remaining);
+      els.muteReasonEl.textContent = muteReason
+        ? `${muteReason}. Podes recibir alertas pero no enviar hasta que termine el tiempo.`
+        : "Podes recibir alertas pero no enviar hasta que termine el tiempo.";
+
+      if (!muteTickTimer) {
+        muteTickTimer = setInterval(() => {
+          if (mutedUntil <= Date.now()) {
+            mutedUntil = 0;
+            muteReason = "";
+            clearInterval(muteTickTimer);
+            muteTickTimer = null;
+            render();
+            showToast("success", "Ban temporal finalizado. Ya podes volver a enviar.");
+          } else {
+            els.muteCountdown.textContent = formatCountdown(mutedUntil - Date.now());
+          }
+        }, 1000);
+      }
+    } else {
+      mutedUntil = 0;
+      muteReason = "";
+      els.muteBanner.classList.add("hidden");
+      if (muteTickTimer) {
+        clearInterval(muteTickTimer);
+        muteTickTimer = null;
+      }
+    }
+  }
+
+  function applyMuteStatus(until, reason) {
+    mutedUntil = typeof until === "number" && until > Date.now() ? until : 0;
+    muteReason = mutedUntil > 0 ? String(reason || "") : "";
+    updateMuteUi();
+    render();
   }
 
   function showToast(type, text) {
@@ -661,7 +719,7 @@
     svgEl.innerHTML = getShapeSvgMarkup(visual.shape);
 
     if (replyBtn) {
-      replyBtn.style.display = alertObj ? "inline-flex" : "none";
+      replyBtn.style.display = alertObj && !isSelfMuted() ? "inline-flex" : "none";
       replyBtn.onclick = () => {
         if (alertObj) sendReply(alertObj.id, "Ya voy!");
         renderPipIdle();
@@ -861,7 +919,7 @@
       if (node) node.classList.toggle("hidden", key !== visual.shape);
     }
 
-    els.btnOverlayReply.classList.toggle("hidden", !alertObj);
+    els.btnOverlayReply.classList.toggle("hidden", !alertObj || isSelfMuted());
 
     els.alertOverlay.classList.remove("hidden");
     els.overlayShapeStage.classList.remove("flashing");
@@ -1048,8 +1106,15 @@
         triggerAlertVisuals(visual, alertObj, false);
       } else if (msg.type === "reply") {
         showToast("success", `${msg.fromName}: "${msg.text || "Ya voy!"}"`);
+      } else if (msg.type === "mute_status") {
+        applyMuteStatus(msg.mutedUntil, msg.reason);
+      } else if (msg.type === "room_notice") {
+        showToast(msg.level === "warn" ? "error" : "info", msg.message || "");
       } else if (msg.type === "error") {
         showToast("error", msg.message || "Error del servidor");
+        if (typeof msg.mutedUntil === "number" && msg.mutedUntil > Date.now()) {
+          applyMuteStatus(msg.mutedUntil, msg.message);
+        }
         if (msg.code === "UNAUTHORIZED") {
           serverRequiresToken = true;
           els.obTokenField.classList.remove("hidden");
@@ -1114,7 +1179,19 @@
     return sendWs(payload);
   }
 
+  function sendReportVote(targetId) {
+    return sendWs({
+      v: PROTOCOL_VERSION,
+      type: "report_mute",
+      targetId,
+    });
+  }
+
   function sendReply(alertId, text = "Ya voy!") {
+    if (isSelfMuted()) {
+      showToast("error", "Estas en ban temporal (solo lectura)");
+      return;
+    }
     const target = alerts.find((a) => a.id === alertId);
     if (!target) return;
     target.replied = true;
@@ -1183,6 +1260,7 @@
         const replyBtn = document.createElement("button");
         replyBtn.className = "btn btn-secondary btn-small";
         replyBtn.textContent = "Ya voy";
+        replyBtn.disabled = isSelfMuted();
         replyBtn.addEventListener("click", () => {
           sendReply(alert.id, "Ya voy!");
         });
@@ -1209,16 +1287,21 @@
     els.peersCount.textContent = String(peers.length);
     els.peerSearch.classList.toggle("hidden", peers.length < 5);
 
+    const selfMuted = isSelfMuted();
     const hasPeers = peers.length > 0;
     els.notifyAllBar.classList.toggle("hidden", !hasPeers);
     if (hasPeers) {
       els.notifyAllLabel.textContent =
         peers.length === 1 ? "1 companero online" : `Todos (${peers.length} online)`;
       const allCooldown = (cooldownMap.get(BROADCAST_TARGET_ID) || 0) > Date.now();
-      els.btnBuzzAll.disabled = allCooldown;
-      els.btnBuzzAllMsg.disabled = allCooldown;
-      els.btnBuzzAll.classList.toggle("sent", allCooldown);
-      els.btnBuzzAll.textContent = allCooldown ? "Enviado a todos ✓" : "Avisar a todos";
+      els.btnBuzzAll.disabled = selfMuted || allCooldown;
+      els.btnBuzzAllMsg.disabled = selfMuted || allCooldown;
+      els.btnBuzzAll.classList.toggle("sent", !selfMuted && allCooldown);
+      els.btnBuzzAll.textContent = selfMuted
+        ? "Silenciado"
+        : allCooldown
+          ? "Enviado a todos ✓"
+          : "Avisar a todos";
     }
 
     const q = searchQuery.trim().toLowerCase();
@@ -1259,12 +1342,21 @@
       info.appendChild(nameEl);
 
       const todayCount = getTodayCountForPeer(peer.name);
-      if ((badge && (badge.label || badge.shape || badge.color)) || todayCount > 0) {
+      const peerIsMuted = typeof peer.mutedUntil === "number" && peer.mutedUntil > Date.now();
+      if ((badge && (badge.label || badge.shape || badge.color)) || todayCount > 0 || peerIsMuted) {
         const metaRow = document.createElement("div");
         metaRow.style.display = "flex";
         metaRow.style.alignItems = "center";
         metaRow.style.gap = "6px";
         metaRow.style.flexWrap = "wrap";
+
+        if (peerIsMuted) {
+          const mutePill = document.createElement("span");
+          mutePill.className = "peer-muted-pill";
+          mutePill.textContent = "🔇 baneado";
+          mutePill.title = "Solo lectura temporalmente";
+          metaRow.appendChild(mutePill);
+        }
 
         if (badge && (badge.label || badge.shape || badge.color)) {
           const pill = document.createElement("span");
@@ -1305,33 +1397,55 @@
       }
       badgeBtn.addEventListener("click", () => openBadgeModal(peer));
 
-      const btn = document.createElement("button");
       const inCooldown = (cooldownMap.get(peer.id) || 0) > Date.now();
-      btn.className = inCooldown ? "btn btn-buzz sent" : "btn btn-buzz";
-      btn.textContent = inCooldown ? "Enviado ✓" : "Dame bola";
-      btn.disabled = inCooldown;
 
-      btn.addEventListener("click", () => {
-        if (!sendBuzz(peer.id)) {
-          showToast("error", "No estas conectado al servidor");
+      const voteBanBtn = document.createElement("button");
+      voteBanBtn.className = "icon-btn icon-btn-sm icon-btn-warn";
+      voteBanBtn.title = peerIsMuted
+        ? `${peer.name} ya esta baneado temporalmente`
+        : `Votar ban temporal de 5 min para ${peer.name} (mitad + 1)`;
+      voteBanBtn.textContent = "🔨";
+      voteBanBtn.disabled = selfMuted || peerIsMuted;
+      voteBanBtn.addEventListener("click", () => {
+        if (!window.confirm(`¿Votar para banear a ${peer.name} por 5 minutos (solo lectura)?`)) {
           return;
         }
-        cooldownMap.set(peer.id, Date.now() + 2200);
-        btn.disabled = true;
-        btn.classList.add("sent");
-        btn.textContent = "Enviado ✓";
-        showToast("success", `Alerta enviada a ${peer.name}`);
-        setTimeout(() => renderPeers(), 2300);
+        if (!sendReportVote(peer.id)) {
+          showToast("error", "No estas conectado al servidor");
+        }
       });
 
       const msgBtn = document.createElement("button");
       msgBtn.className = "icon-btn icon-btn-sm";
       msgBtn.title = "Enviar Dame bola con mensaje";
       msgBtn.textContent = "💬";
-      msgBtn.disabled = inCooldown;
+      msgBtn.disabled = selfMuted || inCooldown;
       msgBtn.addEventListener("click", () => openMessageModal(peer));
 
+      const btn = document.createElement("button");
+      btn.className = !selfMuted && inCooldown ? "btn btn-buzz sent" : "btn btn-buzz";
+      btn.textContent = selfMuted ? "Silenciado" : inCooldown ? "Enviado ✓" : "Dame bola";
+      btn.disabled = selfMuted || inCooldown;
+
+      btn.addEventListener("click", () => {
+        if (isSelfMuted()) {
+          showToast("error", "Estas en ban temporal (solo lectura)");
+          return;
+        }
+        if (!sendBuzz(peer.id)) {
+          showToast("error", "No estas conectado al servidor");
+          return;
+        }
+        cooldownMap.set(peer.id, Date.now() + 2500);
+        btn.disabled = true;
+        btn.classList.add("sent");
+        btn.textContent = "Enviado ✓";
+        showToast("success", `Alerta enviada a ${peer.name}`);
+        setTimeout(() => renderPeers(), 2600);
+      });
+
       actions.appendChild(badgeBtn);
+      actions.appendChild(voteBanBtn);
       actions.appendChild(msgBtn);
       actions.appendChild(btn);
 
@@ -1558,6 +1672,7 @@
     }
 
     updateNotificationUi();
+    updateMuteUi();
     renderAlerts();
     renderPeers();
     if (activeView === "history") {

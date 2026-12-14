@@ -44,6 +44,7 @@ export interface Peer {
   lastSeen: number;
   address?: string;
   port?: number;
+  mutedUntil?: number;
 }
 
 export interface BuzzAlert {
@@ -121,6 +122,12 @@ export type ClientToServerMessage =
     }
   | {
       v: number;
+      type: "report_mute";
+      targetId: string;
+      reason?: string;
+    }
+  | {
+      v: number;
       type: "ping";
       timestamp: number;
     };
@@ -164,6 +171,21 @@ export type ServerToClientMessage =
     }
   | {
       v: number;
+      type: "mute_status";
+      mutedUntil: number;
+      reason: string;
+    }
+  | {
+      v: number;
+      type: "room_notice";
+      level: "info" | "warn";
+      message: string;
+      targetId?: string;
+      votes?: number;
+      required?: number;
+    }
+  | {
+      v: number;
       type: "pong";
       timestamp: number;
     }
@@ -172,6 +194,7 @@ export type ServerToClientMessage =
       type: "error";
       code: string;
       message: string;
+      mutedUntil?: number;
     };
 
 // --- LAN UDP Protocol ---
