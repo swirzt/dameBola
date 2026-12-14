@@ -135,6 +135,9 @@
             >
               📳 <span id="quick-buzz-label">OFF</span>
             </button>
+            <button id="btn-history" class="icon-btn" title="Historial y ranking por persona" aria-label="Historial">
+              📊
+            </button>
             <button id="btn-share-room" class="icon-btn" title="Copiar link de la sala" aria-label="Copiar link">
               🔗
             </button>
@@ -203,6 +206,57 @@
           <span id="notif-status-text" class="footer-status">Notificaciones: verificando...</span>
           <button type="button" id="btn-test-flash" class="link-btn">Probar alerta</button>
         </footer>
+      </section>
+
+      <!-- Vista de historial por persona -->
+      <section id="history-view" class="view hidden">
+        <header class="topbar">
+          <div class="user-info">
+            <strong class="settings-title">Historial por persona</strong>
+            <div class="status-text">Quien te solicita mas seguido</div>
+          </div>
+          <button id="btn-history-back" class="icon-btn" title="Volver" aria-label="Volver">
+            ✕
+          </button>
+        </header>
+
+        <main class="content">
+          <div id="history-range-tabs" class="segmented-3" role="tablist">
+            <button type="button" class="range-tab active" data-range="today">Hoy</button>
+            <button type="button" class="range-tab" data-range="week">7 dias</button>
+            <button type="button" class="range-tab" data-range="all">Todo</button>
+          </div>
+
+          <section id="history-summary" class="panel history-summary hidden">
+            <div class="summary-stat">
+              <span class="summary-label">Total recibidas</span>
+              <strong id="history-total" class="summary-value">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Top #1</span>
+              <strong id="history-top-person" class="summary-value summary-top">—</strong>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="section-header">
+              <h2>Ranking <span id="history-people-count" class="badge">0</span></h2>
+              <button type="button" id="btn-clear-history" class="link-btn danger-link">
+                Limpiar historial
+              </button>
+            </div>
+
+            <ul id="history-list" class="history-list"></ul>
+
+            <div id="history-empty" class="empty-state hidden">
+              <div class="empty-icon">🧘</div>
+              <p class="empty-title">Paz absoluta</p>
+              <p class="empty-hint">
+                Todavia nadie te pidio bola en este periodo. Cuando alguien te llame va a quedar registrado aca.
+              </p>
+            </div>
+          </section>
+        </main>
       </section>
 
       <!-- Vista de ajustes -->

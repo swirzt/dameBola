@@ -1,5 +1,7 @@
 (() => {
   const STORAGE_KEY = "damebola.web.config.v1";
+  const HISTORY_KEY = "damebola.web.history.v1";
+  const MAX_HISTORY_ITEMS = 500;
   const PROTOCOL_VERSION = 1;
 
   const COLOR_OPTIONS = [
@@ -109,7 +111,32 @@
     }
   }
 
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item) => item && typeof item.fromName === "string" && typeof item.timestamp === "number")
+        .slice(0, MAX_HISTORY_ITEMS);
+    } catch {
+      return [];
+    }
+  }
+
+  function persistHistory() {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(historyItems.slice(0, MAX_HISTORY_ITEMS)));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   let config = loadStoredConfig();
+  let historyItems = loadHistory();
+  let historyRange = "today"; // "today" | "week" | "all"
+  const expandedHistoryKeys = new Set();
   let serverRequiresToken = false;
   let peers = [];
   let alerts = [];
@@ -151,6 +178,7 @@
 
     onboardingView: document.getElementById("onboarding-view"),
     mainView: document.getElementById("main-view"),
+    historyView: document.getElementById("history-view"),
     settingsView: document.getElementById("settings-view"),
 
     obForm: document.getElementById("onboarding-form"),
@@ -167,8 +195,19 @@
     btnPip: document.getElementById("btn-pip"),
     btnQuickBuzz: document.getElementById("btn-quick-buzz"),
     quickBuzzLabel: document.getElementById("quick-buzz-label"),
+    btnHistory: document.getElementById("btn-history"),
     btnShareRoom: document.getElementById("btn-share-room"),
     btnSettings: document.getElementById("btn-settings"),
+
+    btnHistoryBack: document.getElementById("btn-history-back"),
+    historyRangeTabs: document.getElementById("history-range-tabs"),
+    historySummary: document.getElementById("history-summary"),
+    historyTotal: document.getElementById("history-total"),
+    historyTopPerson: document.getElementById("history-top-person"),
+    historyPeopleCount: document.getElementById("history-people-count"),
+    historyList: document.getElementById("history-list"),
+    historyEmpty: document.getElementById("history-empty"),
+    btnClearHistory: document.getElementById("btn-clear-history"),
 
     notifBanner: document.getElementById("notif-banner"),
     notifInsecureBanner: document.getElementById("notif-insecure-banner"),
@@ -269,6 +308,7 @@
     activeView = view;
     els.onboardingView.classList.toggle("hidden", view !== "onboarding");
     els.mainView.classList.toggle("hidden", view !== "main");
+    els.historyView.classList.toggle("hidden", view !== "history");
     els.settingsView.classList.toggle("hidden", view !== "settings");
   }
 
@@ -974,6 +1014,18 @@
           alerts.unshift(alertObj);
           alerts = alerts.slice(0, 30);
         }
+        if (!historyItems.some((h) => h.id === alertObj.id)) {
+          historyItems.unshift({
+            id: alertObj.id,
+            fromId: alertObj.fromId,
+            fromName: alertObj.fromName,
+            message: alertObj.message || "",
+            room: alertObj.room,
+            timestamp: alertObj.timestamp,
+          });
+          historyItems = historyItems.slice(0, MAX_HISTORY_ITEMS);
+          persistHistory();
+        }
         render();
         const visual = resolveVisual(alertObj.fromName, alertObj.fromId, {
           message: alertObj.message,
@@ -1177,16 +1229,35 @@
       nameEl.textContent = peer.name;
       info.appendChild(nameEl);
 
-      if (badge && (badge.label || badge.shape || badge.color)) {
-        const pill = document.createElement("span");
-        pill.className = "peer-badge-pill";
-        const parts = [];
-        if (badge.shape && SHAPE_SYMBOLS[badge.shape]) parts.push(SHAPE_SYMBOLS[badge.shape]);
-        if (badge.label) parts.push(badge.label);
-        else if (!badge.shape) parts.push("Color");
-        pill.textContent = parts.join(" ");
-        if (badge.color) pill.style.borderColor = badge.color;
-        info.appendChild(pill);
+      const todayCount = getTodayCountForPeer(peer.name);
+      if ((badge && (badge.label || badge.shape || badge.color)) || todayCount > 0) {
+        const metaRow = document.createElement("div");
+        metaRow.style.display = "flex";
+        metaRow.style.alignItems = "center";
+        metaRow.style.gap = "6px";
+        metaRow.style.flexWrap = "wrap";
+
+        if (badge && (badge.label || badge.shape || badge.color)) {
+          const pill = document.createElement("span");
+          pill.className = "peer-badge-pill";
+          const parts = [];
+          if (badge.shape && SHAPE_SYMBOLS[badge.shape]) parts.push(SHAPE_SYMBOLS[badge.shape]);
+          if (badge.label) parts.push(badge.label);
+          else if (!badge.shape) parts.push("Color");
+          pill.textContent = parts.join(" ");
+          if (badge.color) pill.style.borderColor = badge.color;
+          metaRow.appendChild(pill);
+        }
+
+        if (todayCount > 0) {
+          const countEl = document.createElement("span");
+          countEl.className = "peer-today-count";
+          countEl.textContent = `🔔 ${todayCount} hoy`;
+          countEl.title = `Te pidio bola ${todayCount} ${todayCount === 1 ? "vez" : "veces"} hoy`;
+          metaRow.appendChild(countEl);
+        }
+
+        info.appendChild(metaRow);
       }
 
       left.appendChild(avatar);
@@ -1241,6 +1312,195 @@
     }
   }
 
+  function startOfTodayMs() {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  function getTodayCountForPeer(name) {
+    const key = String(name || "").trim().toLowerCase();
+    if (!key) return 0;
+    const cutoff = startOfTodayMs();
+    let count = 0;
+    for (const item of historyItems) {
+      if (item.timestamp >= cutoff && item.fromName.trim().toLowerCase() === key) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function formatEventTimestamp(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    const timeStr = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (ts >= startOfTodayMs()) {
+      return `hoy ${timeStr}`;
+    }
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${timeStr}`;
+  }
+
+  function renderHistory() {
+    let cutoff = 0;
+    if (historyRange === "today") {
+      cutoff = startOfTodayMs();
+    } else if (historyRange === "week") {
+      cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    }
+
+    const filtered = historyItems.filter((item) => item.timestamp >= cutoff);
+    const groupsMap = new Map();
+
+    for (const item of filtered) {
+      const key = item.fromName.trim().toLowerCase() || item.fromId || "alguien";
+      let group = groupsMap.get(key);
+      if (!group) {
+        group = {
+          key,
+          fromId: item.fromId,
+          name: item.fromName,
+          events: [],
+          lastTimestamp: item.timestamp,
+        };
+        groupsMap.set(key, group);
+      }
+      group.events.push(item);
+      if (item.timestamp > group.lastTimestamp) {
+        group.lastTimestamp = item.timestamp;
+        group.name = item.fromName;
+        if (item.fromId) group.fromId = item.fromId;
+      }
+    }
+
+    const groups = Array.from(groupsMap.values()).sort(
+      (a, b) => b.events.length - a.events.length || b.lastTimestamp - a.lastTimestamp
+    );
+
+    els.historyPeopleCount.textContent = String(groups.length);
+    els.historyList.innerHTML = "";
+
+    if (groups.length === 0) {
+      els.historySummary.classList.add("hidden");
+      els.historyEmpty.classList.remove("hidden");
+      return;
+    }
+
+    els.historyEmpty.classList.add("hidden");
+    els.historySummary.classList.remove("hidden");
+    els.historyTotal.textContent = String(filtered.length);
+    const leader = groups[0];
+    els.historyTopPerson.textContent = `🏆 ${leader.name} (${leader.events.length})`;
+
+    const maxCount = leader.events.length || 1;
+    const badges = config.peerBadges || {};
+    const medals = ["🥇", "🥈", "🥉"];
+
+    groups.forEach((group, idx) => {
+      const li = document.createElement("li");
+      li.className = "history-person";
+
+      const badge = group.fromId ? badges[group.fromId] : null;
+      const isExpanded = expandedHistoryKeys.has(group.key);
+      const barPct = Math.max(8, Math.round((group.events.length / maxCount) * 100));
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "history-person-btn";
+
+      const row = document.createElement("div");
+      row.className = "history-person-row";
+
+      const left = document.createElement("div");
+      left.className = "history-person-left";
+
+      const rank = document.createElement("span");
+      rank.className = "history-rank";
+      rank.textContent = medals[idx] || `#${idx + 1}`;
+
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      avatar.style.width = "30px";
+      avatar.style.height = "30px";
+      avatar.style.fontSize = "12px";
+      avatar.style.background = badge?.color || colorForString(group.fromId || group.name);
+      avatar.textContent = badge?.shape
+        ? SHAPE_SYMBOLS[badge.shape] || initialsForName(group.name)
+        : initialsForName(group.name);
+
+      const meta = document.createElement("div");
+      meta.className = "history-person-meta";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "history-person-name";
+      nameEl.textContent = badge?.label ? `${badge.label} ${group.name}` : group.name;
+
+      const lastEl = document.createElement("span");
+      lastEl.className = "history-person-last";
+      lastEl.textContent = `Ultimo: ${formatRelativeTime(group.lastTimestamp)}`;
+
+      meta.appendChild(nameEl);
+      meta.appendChild(lastEl);
+
+      left.appendChild(rank);
+      left.appendChild(avatar);
+      left.appendChild(meta);
+
+      const countEl = document.createElement("span");
+      countEl.className = "history-person-count";
+      countEl.textContent = `${group.events.length} ${group.events.length === 1 ? "vez" : "veces"} ${isExpanded ? "▴" : "▾"}`;
+
+      row.appendChild(left);
+      row.appendChild(countEl);
+
+      const track = document.createElement("div");
+      track.className = "history-bar-track";
+      const fill = document.createElement("div");
+      fill.className = "history-bar-fill";
+      fill.style.width = `${barPct}%`;
+      if (badge?.color) fill.style.background = badge.color;
+      track.appendChild(fill);
+
+      btn.appendChild(row);
+      btn.appendChild(track);
+
+      btn.addEventListener("click", () => {
+        if (expandedHistoryKeys.has(group.key)) {
+          expandedHistoryKeys.delete(group.key);
+        } else {
+          expandedHistoryKeys.add(group.key);
+        }
+        renderHistory();
+      });
+
+      li.appendChild(btn);
+
+      if (isExpanded) {
+        const ul = document.createElement("ul");
+        ul.className = "history-events";
+        for (const ev of group.events.slice(0, 50)) {
+          const itemLi = document.createElement("li");
+          itemLi.className = "history-event-item";
+
+          const msgSpan = document.createElement("span");
+          msgSpan.className = ev.message ? "history-event-msg" : "history-event-msg muted";
+          msgSpan.textContent = ev.message ? `"${ev.message}"` : "Dame bola (sin mensaje)";
+
+          const timeSpan = document.createElement("span");
+          timeSpan.className = "history-event-time";
+          timeSpan.textContent = formatEventTimestamp(ev.timestamp);
+
+          itemLi.appendChild(msgSpan);
+          itemLi.appendChild(timeSpan);
+          ul.appendChild(itemLi);
+        }
+        li.appendChild(ul);
+      }
+
+      els.historyList.appendChild(li);
+    });
+  }
+
   function render() {
     if (!config.name) {
       els.obRoom.value = config.room;
@@ -1250,7 +1510,7 @@
       return;
     }
 
-    if (activeView !== "settings") {
+    if (activeView !== "settings" && activeView !== "history") {
       setVisibleView("main");
     }
 
@@ -1271,6 +1531,9 @@
     updateNotificationUi();
     renderAlerts();
     renderPeers();
+    if (activeView === "history") {
+      renderHistory();
+    }
   }
 
   function syncBuzzSoundRow() {
@@ -1415,6 +1678,38 @@
     persistConfig();
     render();
     showToast("info", config.buzzEnabled ? "Zumbido ACTIVADO" : "Zumbido desactivado");
+  });
+
+  els.btnHistory.addEventListener("click", () => {
+    setVisibleView("history");
+    renderHistory();
+  });
+
+  els.btnHistoryBack.addEventListener("click", () => {
+    setVisibleView("main");
+  });
+
+  els.historyRangeTabs.addEventListener("click", (e) => {
+    const tab = e.target.closest("button[data-range]");
+    if (!tab) return;
+    historyRange = tab.dataset.range;
+    els.historyRangeTabs.querySelectorAll(".range-tab").forEach((b) => {
+      b.classList.toggle("active", b === tab);
+    });
+    renderHistory();
+  });
+
+  els.btnClearHistory.addEventListener("click", () => {
+    if (historyItems.length === 0) return;
+    if (!window.confirm("¿Seguro que queres borrar todo el historial de notificaciones?")) {
+      return;
+    }
+    historyItems = [];
+    expandedHistoryKeys.clear();
+    persistHistory();
+    renderHistory();
+    renderPeers();
+    showToast("info", "Historial limpiado");
   });
 
   els.btnSettings.addEventListener("click", () => {
