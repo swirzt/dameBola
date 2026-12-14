@@ -2,6 +2,7 @@
   const STORAGE_KEY = "damebola.web.config.v1";
   const HISTORY_KEY = "damebola.web.history.v1";
   const MAX_HISTORY_ITEMS = 500;
+  const BROADCAST_TARGET_ID = "*";
   const PROTOCOL_VERSION = 1;
 
   const COLOR_OPTIONS = [
@@ -221,6 +222,10 @@
 
     peersCount: document.getElementById("peers-count"),
     peerSearch: document.getElementById("peer-search"),
+    notifyAllBar: document.getElementById("notify-all-bar"),
+    notifyAllLabel: document.getElementById("notify-all-label"),
+    btnBuzzAll: document.getElementById("btn-buzz-all"),
+    btnBuzzAllMsg: document.getElementById("btn-buzz-all-msg"),
     peersList: document.getElementById("peers-list"),
     peersEmpty: document.getElementById("peers-empty"),
     btnEmptyShare: document.getElementById("btn-empty-share"),
@@ -532,7 +537,9 @@
     if (!("Notification" in window) || Notification.permission !== "granted") return;
 
     const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
-    const title = `${prefix}${visual.senderName} te solicita`;
+    const title = visual.broadcast
+      ? `📢 ${prefix}${visual.senderName} aviso a todos`
+      : `${prefix}${visual.senderName} te solicita`;
     const body = visual.message || "Toca para abrir DameBola y responder.";
     const tag = alertObj ? `damebola-${alertObj.id}` : `damebola-test-${Date.now()}`;
 
@@ -633,7 +640,9 @@
     if (!idleEl || !alertEl || !svgEl) return;
 
     doc.documentElement.style.setProperty("--alert-color", visual.color);
-    nameEl.textContent = visual.senderName;
+    nameEl.textContent = visual.broadcast
+      ? `📢 ${visual.senderName} (a todos)`
+      : visual.senderName;
     if (visual.badgeLabel) {
       badgeEl.textContent = visual.badgeLabel;
       badgeEl.style.display = "inline-flex";
@@ -806,6 +815,7 @@
     return {
       senderName: senderName || "Alguien",
       message: overrides?.message || "",
+      broadcast: Boolean(overrides?.broadcast),
       shape,
       color,
       badgeLabel: badgeLabel || "",
@@ -829,7 +839,9 @@
     activeOverlayAlert = alertObj || null;
     document.documentElement.style.setProperty("--alert-color", visual.color);
 
-    els.overlaySenderName.textContent = visual.senderName;
+    els.overlaySenderName.textContent = visual.broadcast
+      ? `📢 ${visual.senderName} (a todos)`
+      : visual.senderName;
     if (visual.badgeLabel) {
       els.overlayBadge.textContent = visual.badgeLabel;
       els.overlayBadge.classList.remove("hidden");
@@ -1006,6 +1018,7 @@
           fromName: msg.fromName || "Alguien",
           room: msg.room || config.room,
           message: cleanMsg,
+          broadcast: Boolean(msg.broadcast),
           timestamp: msg.timestamp || Date.now(),
           read: !document.hidden,
           replied: false,
@@ -1020,6 +1033,7 @@
             fromId: alertObj.fromId,
             fromName: alertObj.fromName,
             message: alertObj.message || "",
+            broadcast: alertObj.broadcast,
             room: alertObj.room,
             timestamp: alertObj.timestamp,
           });
@@ -1029,6 +1043,7 @@
         render();
         const visual = resolveVisual(alertObj.fromName, alertObj.fromId, {
           message: alertObj.message,
+          broadcast: alertObj.broadcast,
         });
         triggerAlertVisuals(visual, alertObj, false);
       } else if (msg.type === "reply") {
@@ -1140,7 +1155,9 @@
 
       const sender = document.createElement("span");
       sender.className = "alert-sender";
-      sender.textContent = `${prefix}${alert.fromName} te solicita`;
+      sender.textContent = alert.broadcast
+        ? `📢 ${prefix}${alert.fromName} aviso a todos`
+        : `${prefix}${alert.fromName} te solicita`;
 
       const time = document.createElement("span");
       time.className = "alert-time";
@@ -1191,6 +1208,18 @@
   function renderPeers() {
     els.peersCount.textContent = String(peers.length);
     els.peerSearch.classList.toggle("hidden", peers.length < 5);
+
+    const hasPeers = peers.length > 0;
+    els.notifyAllBar.classList.toggle("hidden", !hasPeers);
+    if (hasPeers) {
+      els.notifyAllLabel.textContent =
+        peers.length === 1 ? "1 companero online" : `Todos (${peers.length} online)`;
+      const allCooldown = (cooldownMap.get(BROADCAST_TARGET_ID) || 0) > Date.now();
+      els.btnBuzzAll.disabled = allCooldown;
+      els.btnBuzzAllMsg.disabled = allCooldown;
+      els.btnBuzzAll.classList.toggle("sent", allCooldown);
+      els.btnBuzzAll.textContent = allCooldown ? "Enviado a todos ✓" : "Avisar a todos";
+    }
 
     const q = searchQuery.trim().toLowerCase();
     const filtered = q ? peers.filter((p) => p.name.toLowerCase().includes(q)) : peers;
@@ -1848,6 +1877,30 @@
     showToast("success", `Distintivo de ${peerName} guardado`);
   });
 
+  els.btnBuzzAll.addEventListener("click", () => {
+    if (peers.length === 0) return;
+    if (!sendBuzz(BROADCAST_TARGET_ID)) {
+      showToast("error", "No estas conectado al servidor");
+      return;
+    }
+    cooldownMap.set(BROADCAST_TARGET_ID, Date.now() + 3000);
+    renderPeers();
+    showToast(
+      "success",
+      `Alerta enviada a todos (${peers.length} ${peers.length === 1 ? "persona" : "personas"})`
+    );
+    setTimeout(() => renderPeers(), 3100);
+  });
+
+  els.btnBuzzAllMsg.addEventListener("click", () => {
+    if (peers.length === 0) return;
+    openMessageModal({
+      id: BROADCAST_TARGET_ID,
+      name: `TODOS (${peers.length} online)`,
+      isBroadcast: true,
+    });
+  });
+
   // Message modal
   els.btnMessageClose.addEventListener("click", closeMessageModal);
   els.btnMessageCancel.addEventListener("click", closeMessageModal);
@@ -1873,11 +1926,12 @@
       persistConfig();
     }
 
-    cooldownMap.set(target.id, Date.now() + 2200);
+    const cdMs = target.id === BROADCAST_TARGET_ID ? 3000 : 2200;
+    cooldownMap.set(target.id, Date.now() + cdMs);
     closeMessageModal();
     renderPeers();
     showToast("success", `Enviado a ${target.name}: "${text}"`);
-    setTimeout(() => renderPeers(), 2300);
+    setTimeout(() => renderPeers(), cdMs + 100);
   });
 
   document.addEventListener("visibilitychange", () => {

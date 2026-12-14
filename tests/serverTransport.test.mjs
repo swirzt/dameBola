@@ -121,3 +121,65 @@ test("DameBolaServer + ServerTransport end-to-end presence, buzz, reply, room is
     await server.stop();
   }
 });
+
+test("DameBolaServer broadcast buzz (toId: '*') notifies all peers in the same room only", async () => {
+  const server = new DameBolaServer({
+    port: 0,
+    host: "127.0.0.1",
+    logger: () => {},
+  });
+
+  const { port } = await server.start();
+  const serverUrl = `ws://127.0.0.1:${port}`;
+
+  const alice = new ServerTransport({
+    profile: { id: "alice", name: "Alice", room: "oficina" },
+    serverUrl,
+  });
+  const bob = new ServerTransport({
+    profile: { id: "bob", name: "Bob", room: "oficina" },
+    serverUrl,
+  });
+  const carol = new ServerTransport({
+    profile: { id: "carol", name: "Carol", room: "oficina" },
+    serverUrl,
+  });
+  const daveOtherRoom = new ServerTransport({
+    profile: { id: "dave", name: "Dave", room: "otra" },
+    serverUrl,
+  });
+
+  try {
+    const aliceReady = waitForEvent(alice, "peers", (peers) => peers.length === 2);
+    await Promise.all([alice.start(), bob.start(), carol.start(), daveOtherRoom.start()]);
+    await aliceReady;
+
+    let aliceGotSelf = false;
+    let daveGotOtherRoom = false;
+    alice.on("buzz", () => {
+      aliceGotSelf = true;
+    });
+    daveOtherRoom.on("buzz", () => {
+      daveGotOtherRoom = true;
+    });
+
+    const bobBuzz = waitForEvent(bob, "buzz");
+    const carolBuzz = waitForEvent(carol, "buzz");
+
+    await alice.sendBuzz("*", "Arranca la daily!");
+
+    const [[bobAlert], [carolAlert]] = await Promise.all([bobBuzz, carolBuzz]);
+    assert.equal(bobAlert.fromName, "Alice");
+    assert.equal(bobAlert.message, "Arranca la daily!");
+    assert.equal(carolAlert.fromName, "Alice");
+    assert.equal(carolAlert.message, "Arranca la daily!");
+
+    // Small settle window to confirm neither sender nor other room received it
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(aliceGotSelf, false);
+    assert.equal(daveGotOtherRoom, false);
+  } finally {
+    await Promise.all([alice.stop(), bob.stop(), carol.stop(), daveOtherRoom.stop()]);
+    await server.stop();
+  }
+});

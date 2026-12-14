@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
+  BROADCAST_TARGET_ID,
   DEFAULT_ROOM,
   DEFAULT_SERVER_PORT,
   PROTOCOL_VERSION,
@@ -421,6 +422,48 @@ export class DameBolaServer {
           return;
         }
 
+        const alertId =
+          typeof data.alertId === "string" && data.alertId.trim()
+            ? data.alertId.trim().slice(0, 64)
+            : randomUUID();
+        const message = sanitizeMessage(data.message);
+        const timestamp = Date.now();
+
+        if (toId === BROADCAST_TARGET_ID) {
+          const targets: ConnectedClient[] = [];
+          for (const other of this.clients.values()) {
+            if (other.joined && other.room === client.room && other.id !== client.id) {
+              targets.push(other);
+            }
+          }
+
+          if (targets.length === 0) {
+            this.send(client.ws, {
+              v: PROTOCOL_VERSION,
+              type: "error",
+              code: "PEER_OFFLINE",
+              message: "No hay otros companeros conectados en esta sala.",
+            });
+            return;
+          }
+
+          for (const target of targets) {
+            this.send(target.ws, {
+              v: PROTOCOL_VERSION,
+              type: "buzz",
+              alertId,
+              fromId: client.id,
+              fromName: client.name,
+              toId: target.id,
+              room: client.room,
+              message,
+              broadcast: true,
+              timestamp,
+            });
+          }
+          return;
+        }
+
         const target = this.findClientById(toId, client.room);
         if (!target) {
           this.send(client.ws, {
@@ -432,11 +475,6 @@ export class DameBolaServer {
           return;
         }
 
-        const alertId =
-          typeof data.alertId === "string" && data.alertId.trim()
-            ? data.alertId.trim().slice(0, 64)
-            : randomUUID();
-
         this.send(target.ws, {
           v: PROTOCOL_VERSION,
           type: "buzz",
@@ -445,8 +483,8 @@ export class DameBolaServer {
           fromName: client.name,
           toId: target.id,
           room: client.room,
-          message: sanitizeMessage(data.message),
-          timestamp: Date.now(),
+          message,
+          timestamp,
         });
         return;
       }

@@ -10,6 +10,7 @@ export const MAX_ROOM_LENGTH = 40;
 export const MAX_MESSAGE_LENGTH = 160;
 export const MAX_BADGE_LABEL_LENGTH = 16;
 export const DEFAULT_ALERT_COLOR = "#ff1e1e";
+export const BROADCAST_TARGET_ID = "*";
 
 export type ConnectionMode = "lan" | "server";
 
@@ -147,6 +148,7 @@ export type ServerToClientMessage =
       toId: string;
       room: string;
       message?: string;
+      broadcast?: boolean;
       timestamp: number;
     }
   | {
