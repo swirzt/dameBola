@@ -389,7 +389,22 @@ body {
   display: block;
 }
 
+.alert-message {
+  display: block;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 3px solid var(--accent);
+  color: #f8fafc;
+  font-size: 13px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
 .alert-time {
+  display: block;
+  margin-top: 3px;
   font-size: 11px;
   color: #fca5a5;
 }
@@ -844,6 +859,21 @@ body {
   white-space: nowrap;
 }
 
+.overlay-message {
+  max-width: 320px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  word-break: break-word;
+}
+
 .shape-stage {
   width: 184px;
   height: 184px;
@@ -980,6 +1010,73 @@ body {
 .chip:hover {
   background: var(--surface-hover);
   border-color: var(--accent);
+}
+
+.chip-text {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+
+.saved-msg-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: #0f172a;
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.saved-msg-chip:hover {
+  border-color: var(--accent);
+}
+
+.saved-msg-btn {
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  padding: 5px 8px;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.saved-msg-btn:hover {
+  background: var(--surface-hover);
+}
+
+.saved-msg-del {
+  border: none;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 7px;
+  cursor: pointer;
+}
+
+.saved-msg-del:hover {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.save-msg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.save-msg-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
 }
 
 .modal-actions {

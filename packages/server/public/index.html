@@ -20,6 +20,8 @@
           <span id="overlay-sender-name" class="sender-name">Alguien</span>
         </div>
 
+        <div id="overlay-message" class="overlay-message hidden"></div>
+
         <div id="overlay-shape-stage" class="shape-stage flashing">
           <svg class="shape-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <rect id="ov-shape-square" class="shape-node" x="16" y="16" width="128" height="128" rx="22" ry="22" />
@@ -364,6 +366,52 @@
               </button>
               <button type="submit" class="btn btn-primary btn-small">Guardar</button>
             </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Modal de enviar con mensaje -->
+      <div id="message-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="message-form" class="modal-card form-stack">
+          <div class="modal-header">
+            <strong id="message-modal-title">Mensaje rapido</strong>
+            <button type="button" id="btn-message-close" class="icon-btn" aria-label="Cerrar">
+              ✕
+            </button>
+          </div>
+
+          <p class="modal-hint">
+            Envia el pedido junto con el motivo para ir directo al grano.
+          </p>
+
+          <label class="field">
+            <span>Mensaje</span>
+            <input
+              id="message-input"
+              type="text"
+              maxlength="160"
+              placeholder="Ej: Conectate a Teams, mira Slack..."
+              required
+            />
+          </label>
+
+          <label class="save-msg-row">
+            <input id="message-save-check" type="checkbox" />
+            <span>Guardar este mensaje para repetirlo a futuro</span>
+          </label>
+
+          <div class="field">
+            <span>Mensajes guardados</span>
+            <div id="message-presets" class="preset-chips"></div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="btn-message-cancel" class="link-btn">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-primary btn-small">
+              Enviar con mensaje
+            </button>
           </div>
         </form>
       </div>

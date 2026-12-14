@@ -21,6 +21,14 @@
     heart: "♥",
   };
 
+  const DEFAULT_SAVED_MESSAGES = [
+    "Conectate a Teams",
+    "Mira Slack",
+    "¿Tenes 2 min?",
+    "Reunion ya",
+    "Sale cafe ☕",
+  ];
+
   const AVATAR_COLORS = [
     "#ef4444",
     "#f97316",
@@ -84,6 +92,12 @@
       buzzSoundEnabled: saved.buzzSoundEnabled !== false,
       aggressiveAlert: Boolean(saved.aggressiveAlert),
       peerBadges: saved.peerBadges && typeof saved.peerBadges === "object" ? saved.peerBadges : {},
+      savedMessages: Array.isArray(saved.savedMessages)
+        ? saved.savedMessages
+            .map((m) => String(m || "").replace(/\s+/g, " ").trim().slice(0, 160))
+            .filter(Boolean)
+            .slice(0, 25)
+        : [...DEFAULT_SAVED_MESSAGES],
     };
   }
 
@@ -106,6 +120,7 @@
   let selectedCfgColor = config.alertColor;
   let editingBadgePeer = null;
   let selectedBadgeColor = "";
+  let messagingPeer = null;
   let activeOverlayAlert = null;
   let overlayTimer = null;
   let buzzBorderTimer = null;
@@ -129,6 +144,7 @@
     alertOverlayCard: document.getElementById("alert-overlay-card"),
     overlayBadge: document.getElementById("overlay-badge"),
     overlaySenderName: document.getElementById("overlay-sender-name"),
+    overlayMessage: document.getElementById("overlay-message"),
     overlayShapeStage: document.getElementById("overlay-shape-stage"),
     btnOverlayReply: document.getElementById("btn-overlay-reply"),
     btnOverlayClose: document.getElementById("btn-overlay-close"),
@@ -196,6 +212,15 @@
     badgeEmojiPresets: document.getElementById("badge-emoji-presets"),
     btnBadgeClear: document.getElementById("btn-badge-clear"),
     btnBadgePreview: document.getElementById("btn-badge-preview"),
+
+    messageModal: document.getElementById("message-modal"),
+    messageForm: document.getElementById("message-form"),
+    messageModalTitle: document.getElementById("message-modal-title"),
+    btnMessageClose: document.getElementById("btn-message-close"),
+    btnMessageCancel: document.getElementById("btn-message-cancel"),
+    messageInput: document.getElementById("message-input"),
+    messageSaveCheck: document.getElementById("message-save-check"),
+    messagePresets: document.getElementById("message-presets"),
 
     toast: document.getElementById("toast"),
   };
@@ -403,13 +428,16 @@
     els.favicon.href = "/icon.svg";
   }
 
-  function startTitleBlink(senderName, shape, color) {
+  function startTitleBlink(senderName, shape, color, message) {
     stopTitleBlink();
     const alertIcon = createShapeIconDataUrl(shape, color, 64);
     titleFlashToggle = false;
+    const alertTitle = message
+      ? `🔴 ${senderName}: ${message}`
+      : `🔴 ${senderName} te pide bola!`;
     titleFlashTimer = setInterval(() => {
       titleFlashToggle = !titleFlashToggle;
-      document.title = titleFlashToggle ? `🔴 ${senderName} te pide bola!` : "DameBola";
+      document.title = titleFlashToggle ? alertTitle : "DameBola";
       els.favicon.href = titleFlashToggle ? alertIcon : "/icon.svg";
     }, 650);
   }
@@ -462,26 +490,56 @@
 
   function fireOsNotification(visual, alertObj) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    try {
-      const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
-      const iconUrl = createShapeIconDataUrl(visual.shape, visual.color, 192);
-      const notif = new Notification(`${prefix}${visual.senderName} te solicita`, {
-        body: "Toca para abrir DameBola y responder.",
-        icon: iconUrl,
-        badge: iconUrl,
-        tag: alertObj ? `damebola-${alertObj.id}` : `damebola-test-${Date.now()}`,
-        requireInteraction: true,
-        silent: false,
-      });
 
+    const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
+    const title = `${prefix}${visual.senderName} te solicita`;
+    const body = visual.message || "Toca para abrir DameBola y responder.";
+    const tag = alertObj ? `damebola-${alertObj.id}` : `damebola-test-${Date.now()}`;
+
+    const attachAndAutoClose = (notif) => {
       notif.onclick = () => {
         window.focus();
         notif.close();
       };
-
       setTimeout(() => notif.close(), Math.max(visual.durationMs, 8000));
+    };
+
+    // 1. Rich notification with dynamic shape icon (Chrome/Edge/Firefox)
+    try {
+      const iconUrl = createShapeIconDataUrl(visual.shape, visual.color, 192);
+      const notif = new Notification(title, {
+        body,
+        icon: iconUrl,
+        badge: iconUrl,
+        tag,
+        requireInteraction: true,
+        silent: false,
+      });
+      attachAndAutoClose(notif);
+      return;
     } catch {
-      // Ignore notification errors
+      // Fallback for Safari/macOS or browsers rejecting data: URL icons / requireInteraction
+    }
+
+    // 2. Fallback with static icon URL
+    try {
+      const notif = new Notification(title, {
+        body,
+        icon: "/icon.svg",
+        tag,
+      });
+      attachAndAutoClose(notif);
+      return;
+    } catch {
+      // Final minimal fallback
+    }
+
+    // 3. Minimal Notification without optional fields
+    try {
+      const notif = new Notification(title, { body });
+      attachAndAutoClose(notif);
+    } catch {
+      // Ignore if blocked by OS/browser
     }
   }
 
@@ -529,6 +587,7 @@
     const alertEl = doc.getElementById("pip-alert");
     const nameEl = doc.getElementById("pip-name");
     const badgeEl = doc.getElementById("pip-badge");
+    const msgEl = doc.getElementById("pip-message");
     const svgEl = doc.getElementById("pip-svg");
     const replyBtn = doc.getElementById("pip-reply");
     if (!idleEl || !alertEl || !svgEl) return;
@@ -540,6 +599,15 @@
       badgeEl.style.display = "inline-flex";
     } else {
       badgeEl.style.display = "none";
+    }
+    if (msgEl) {
+      if (visual.message) {
+        msgEl.textContent = visual.message;
+        msgEl.style.display = "block";
+      } else {
+        msgEl.textContent = "";
+        msgEl.style.display = "none";
+      }
     }
     svgEl.innerHTML = getShapeSvgMarkup(visual.shape);
 
@@ -626,8 +694,14 @@
             font-size: 13px; display: none;
           }
           .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .pip-msg {
+            max-width: 250px; padding: 5px 10px; border-radius: 8px;
+            background: rgba(15,23,42,0.95); border: 1.5px solid rgba(255,255,255,0.75);
+            color: #fff; font-size: 13px; font-weight: 600; text-align: center;
+            word-break: break-word; display: none;
+          }
           svg {
-            width: 145px; height: 145px; overflow: visible;
+            width: 122px; height: 122px; overflow: visible;
             filter: drop-shadow(0 0 16px var(--alert-color));
             animation: blink 460ms ease-in-out infinite;
           }
@@ -656,6 +730,7 @@
             <span id="pip-badge" class="badge"></span>
             <span id="pip-name" class="name"></span>
           </div>
+          <div id="pip-message" class="pip-msg"></div>
           <svg id="pip-svg" viewBox="0 0 160 160"></svg>
           <div style="display:flex;gap:8px;">
             <button id="pip-reply" class="primary">Ya voy 👋</button>
@@ -690,6 +765,7 @@
 
     return {
       senderName: senderName || "Alguien",
+      message: overrides?.message || "",
       shape,
       color,
       badgeLabel: badgeLabel || "",
@@ -719,6 +795,14 @@
       els.overlayBadge.classList.remove("hidden");
     } else {
       els.overlayBadge.classList.add("hidden");
+    }
+
+    if (visual.message) {
+      els.overlayMessage.textContent = visual.message;
+      els.overlayMessage.classList.remove("hidden");
+    } else {
+      els.overlayMessage.textContent = "";
+      els.overlayMessage.classList.add("hidden");
     }
 
     for (const [key, node] of Object.entries(overlayShapeNodes)) {
@@ -768,13 +852,14 @@
     }
 
     if (!isTest && document.hidden) {
-      startTitleBlink(visual.senderName, visual.shape, visual.color);
+      startTitleBlink(visual.senderName, visual.shape, visual.color, visual.message);
     }
 
     if (!isTest && config.aggressiveAlert && document.hidden) {
       setTimeout(() => {
         const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
-        window.alert(`DameBola: ${prefix}${visual.senderName} te solicita!`);
+        const msgSuffix = visual.message ? `\n\n"${visual.message}"` : "";
+        window.alert(`DameBola: ${prefix}${visual.senderName} te solicita!${msgSuffix}`);
       }, 150);
     }
   }
@@ -871,11 +956,16 @@
         render();
         renderPipIdle();
       } else if (msg.type === "buzz") {
+        const cleanMsg =
+          typeof msg.message === "string"
+            ? msg.message.replace(/\s+/g, " ").trim().slice(0, 160)
+            : "";
         const alertObj = {
           id: msg.alertId || randomId(),
           fromId: msg.fromId,
           fromName: msg.fromName || "Alguien",
           room: msg.room || config.room,
+          message: cleanMsg,
           timestamp: msg.timestamp || Date.now(),
           read: !document.hidden,
           replied: false,
@@ -885,7 +975,9 @@
           alerts = alerts.slice(0, 30);
         }
         render();
-        const visual = resolveVisual(alertObj.fromName, alertObj.fromId);
+        const visual = resolveVisual(alertObj.fromName, alertObj.fromId, {
+          message: alertObj.message,
+        });
         triggerAlertVisuals(visual, alertObj, false);
       } else if (msg.type === "reply") {
         showToast("success", `${msg.fromName}: "${msg.text || "Ya voy!"}"`);
@@ -939,15 +1031,20 @@
     };
   }
 
-  function sendBuzz(toId) {
-    const ok = sendWs({
+  function sendBuzz(toId, message) {
+    const cleanMsg =
+      typeof message === "string" ? message.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+    const payload = {
       v: PROTOCOL_VERSION,
       type: "buzz",
       alertId: randomId(),
       toId,
       timestamp: Date.now(),
-    });
-    return ok;
+    };
+    if (cleanMsg) {
+      payload.message = cleanMsg;
+    }
+    return sendWs(payload);
   }
 
   function sendReply(alertId, text = "Ya voy!") {
@@ -1000,6 +1097,14 @@
         : formatRelativeTime(alert.timestamp);
 
       meta.appendChild(sender);
+
+      if (alert.message) {
+        const msgEl = document.createElement("span");
+        msgEl.className = "alert-message";
+        msgEl.textContent = alert.message;
+        meta.appendChild(msgEl);
+      }
+
       meta.appendChild(time);
 
       const actions = document.createElement("div");
@@ -1119,7 +1224,15 @@
         setTimeout(() => renderPeers(), 2300);
       });
 
+      const msgBtn = document.createElement("button");
+      msgBtn.className = "icon-btn icon-btn-sm";
+      msgBtn.title = "Enviar Dame bola con mensaje";
+      msgBtn.textContent = "💬";
+      msgBtn.disabled = inCooldown;
+      msgBtn.addEventListener("click", () => openMessageModal(peer));
+
       actions.appendChild(badgeBtn);
+      actions.appendChild(msgBtn);
       actions.appendChild(btn);
 
       li.appendChild(left);
@@ -1198,6 +1311,65 @@
   function closeBadgeModal() {
     editingBadgePeer = null;
     els.badgeModal.classList.add("hidden");
+  }
+
+  function renderSavedMessages() {
+    els.messagePresets.innerHTML = "";
+    const list = Array.isArray(config.savedMessages) ? config.savedMessages : [];
+
+    if (list.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "modal-hint";
+      empty.textContent = "Todavia no tenes mensajes guardados. Tilda la casilla de arriba al enviar uno.";
+      els.messagePresets.appendChild(empty);
+      return;
+    }
+
+    for (const msgText of list) {
+      const wrap = document.createElement("span");
+      wrap.className = "saved-msg-chip";
+
+      const useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "saved-msg-btn";
+      useBtn.textContent = msgText;
+      useBtn.title = `Usar "${msgText}"`;
+      useBtn.addEventListener("click", () => {
+        els.messageInput.value = msgText;
+        els.messageSaveCheck.checked = false;
+        els.messageInput.focus();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "saved-msg-del";
+      delBtn.title = "Borrar mensaje guardado";
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", () => {
+        config.savedMessages = (config.savedMessages || []).filter((m) => m !== msgText);
+        persistConfig();
+        renderSavedMessages();
+      });
+
+      wrap.appendChild(useBtn);
+      wrap.appendChild(delBtn);
+      els.messagePresets.appendChild(wrap);
+    }
+  }
+
+  function openMessageModal(peer) {
+    messagingPeer = peer;
+    els.messageModalTitle.textContent = `Mensaje para ${peer.name}`;
+    els.messageInput.value = "";
+    els.messageSaveCheck.checked = false;
+    renderSavedMessages();
+    els.messageModal.classList.remove("hidden");
+    setTimeout(() => els.messageInput.focus(), 20);
+  }
+
+  function closeMessageModal() {
+    messagingPeer = null;
+    els.messageModal.classList.add("hidden");
   }
 
   async function copyRoomLink() {
@@ -1379,6 +1551,38 @@
     closeBadgeModal();
     render();
     showToast("success", `Distintivo de ${peerName} guardado`);
+  });
+
+  // Message modal
+  els.btnMessageClose.addEventListener("click", closeMessageModal);
+  els.btnMessageCancel.addEventListener("click", closeMessageModal);
+  els.messageModal.addEventListener("click", (e) => {
+    if (e.target === els.messageModal) closeMessageModal();
+  });
+  els.messageForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!messagingPeer) return;
+    const text = els.messageInput.value.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!text) return;
+
+    const target = messagingPeer;
+    if (!sendBuzz(target.id, text)) {
+      showToast("error", "No estas conectado al servidor");
+      return;
+    }
+
+    if (els.messageSaveCheck.checked) {
+      const existing = Array.isArray(config.savedMessages) ? config.savedMessages : [];
+      const deduped = existing.filter((m) => m.toLowerCase() !== text.toLowerCase());
+      config.savedMessages = [text, ...deduped].slice(0, 25);
+      persistConfig();
+    }
+
+    cooldownMap.set(target.id, Date.now() + 2200);
+    closeMessageModal();
+    renderPeers();
+    showToast("success", `Enviado a ${target.name}: "${text}"`);
+    setTimeout(() => renderPeers(), 2300);
   });
 
   document.addEventListener("visibilitychange", () => {

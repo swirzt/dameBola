@@ -80,14 +80,15 @@ test("DameBolaServer + ServerTransport end-to-end presence, buzz, reply, room is
     assert.equal(healthJson.clients, 3);
     assert.equal(healthJson.rooms, 2);
 
-    // Alice sends buzz to Bob
+    // Alice sends buzz WITH message to Bob
     const bobReceivesBuzz = waitForEvent(bob, "buzz");
-    const alertId = await alice.sendBuzz("bob");
+    const alertId = await alice.sendBuzz("bob", "Conectate a Teams");
     const [receivedAlert] = await bobReceivesBuzz;
 
     assert.equal(receivedAlert.id, alertId);
     assert.equal(receivedAlert.fromId, "alice");
     assert.equal(receivedAlert.fromName, "Alice");
+    assert.equal(receivedAlert.message, "Conectate a Teams");
 
     // Bob replies "Ya voy!"
     const aliceReceivesReply = waitForEvent(alice, "reply");
