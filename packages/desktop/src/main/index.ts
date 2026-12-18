@@ -32,7 +32,7 @@ import { Transport } from "./transport";
 import { generateIconPng } from "./trayIcon";
 
 const ALERT_WINDOW_WIDTH = 264;
-const ALERT_WINDOW_HEIGHT = 230;
+const ALERT_WINDOW_HEIGHT = 268;
 const ALERT_MARGIN = 24;
 
 const cliOverrides = parseCliArgs(process.argv.slice(1));
@@ -407,6 +407,8 @@ function resolveAlertVisual(
     shape?: AlertShape;
     color?: string;
     badgeLabel?: string;
+    message?: string;
+    isReply?: boolean;
     buzz?: boolean;
     buzzSound?: boolean;
   }
@@ -420,6 +422,8 @@ function resolveAlertVisual(
 
   return {
     senderName: senderName || "Alguien",
+    message: overrides?.message,
+    isReply: overrides?.isReply,
     durationMs: config.alertDurationMs,
     shape,
     color,
@@ -649,13 +653,19 @@ async function restartTransport(): Promise<void> {
   transport.on("buzz", (alert: BuzzAlert) => {
     store.addAlert(alert);
     broadcastState();
-    triggerVisualAlert(resolveAlertVisual(alert.fromName, alert.fromId));
+    triggerVisualAlert(resolveAlertVisual(alert.fromName, alert.fromId, { message: alert.message }));
   });
 
   transport.on("reply", (reply) => {
     store.setLastReply(reply);
     broadcastState();
     sendToast("success", `${reply.fromName}: "${reply.text}"`);
+    triggerVisualAlert(
+      resolveAlertVisual(reply.fromName, reply.fromId, {
+        message: reply.text || "Ya voy!",
+        isReply: true,
+      })
+    );
   });
 
   transport.on("error", (message) => {

@@ -2,6 +2,7 @@
   const container = document.getElementById("alert-container");
   const senderNameEl = document.getElementById("sender-name");
   const senderBadgeEl = document.getElementById("sender-badge");
+  const senderMessageEl = document.getElementById("sender-message");
   const stage = document.getElementById("shape-stage");
 
   const shapeNodes = {
@@ -83,7 +84,8 @@
         ? payload
         : { senderName: "Alguien", shape: "square", color: "#ff1e1e", buzz: false, buzzSound: false };
 
-    senderNameEl.textContent = data.senderName || "Alguien";
+    const senderName = data.senderName || "Alguien";
+    senderNameEl.textContent = data.isReply ? `👋 ${senderName}` : senderName;
 
     if (data.badgeLabel) {
       senderBadgeEl.textContent = data.badgeLabel;
@@ -91,6 +93,16 @@
     } else {
       senderBadgeEl.textContent = "";
       senderBadgeEl.classList.add("hidden");
+    }
+
+    if (senderMessageEl) {
+      if (data.message) {
+        senderMessageEl.textContent = data.message;
+        senderMessageEl.classList.remove("hidden");
+      } else {
+        senderMessageEl.textContent = "";
+        senderMessageEl.classList.add("hidden");
+      }
     }
 
     document.documentElement.style.setProperty("--alert-color", data.color || "#ff1e1e");

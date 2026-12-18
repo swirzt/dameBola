@@ -531,13 +531,16 @@
     els.favicon.href = "/icon.svg";
   }
 
-  function startTitleBlink(senderName, shape, color, message) {
+  function startTitleBlink(senderName, shape, color, message, isReply = false) {
     stopTitleBlink();
     const alertIcon = createShapeIconDataUrl(shape, color, 64);
     titleFlashToggle = false;
+    const iconPrefix = isReply ? "👋" : "🔴";
     const alertTitle = message
-      ? `🔴 ${senderName}: ${message}`
-      : `🔴 ${senderName} te pide bola!`;
+      ? `${iconPrefix} ${senderName}: ${message}`
+      : isReply
+        ? `👋 ${senderName}: Ya voy!`
+        : `🔴 ${senderName} te pide bola!`;
     titleFlashTimer = setInterval(() => {
       titleFlashToggle = !titleFlashToggle;
       document.title = titleFlashToggle ? alertTitle : "DameBola";
@@ -595,11 +598,14 @@
     if (!("Notification" in window) || Notification.permission !== "granted") return;
 
     const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
-    const title = visual.broadcast
-      ? `📢 ${prefix}${visual.senderName} aviso a todos`
-      : `${prefix}${visual.senderName} te solicita`;
-    const body = visual.message || "Toca para abrir DameBola y responder.";
-    const tag = alertObj ? `damebola-${alertObj.id}` : `damebola-test-${Date.now()}`;
+    const title = visual.isReply
+      ? `👋 ${prefix}${visual.senderName} respondio`
+      : visual.broadcast
+        ? `📢 ${prefix}${visual.senderName} aviso a todos`
+        : `${prefix}${visual.senderName} te solicita`;
+    const body =
+      visual.message || (visual.isReply ? "Ya voy!" : "Toca para abrir DameBola y responder.");
+    const tag = visual.tag || (alertObj ? `damebola-${alertObj.id}` : `damebola-test-${Date.now()}`);
 
     const attachAndAutoClose = (notif) => {
       notif.onclick = () => {
@@ -698,9 +704,11 @@
     if (!idleEl || !alertEl || !svgEl) return;
 
     doc.documentElement.style.setProperty("--alert-color", visual.color);
-    nameEl.textContent = visual.broadcast
-      ? `📢 ${visual.senderName} (a todos)`
-      : visual.senderName;
+    nameEl.textContent = visual.isReply
+      ? `👋 ${visual.senderName}`
+      : visual.broadcast
+        ? `📢 ${visual.senderName} (a todos)`
+        : visual.senderName;
     if (visual.badgeLabel) {
       badgeEl.textContent = visual.badgeLabel;
       badgeEl.style.display = "inline-flex";
@@ -874,6 +882,8 @@
       senderName: senderName || "Alguien",
       message: overrides?.message || "",
       broadcast: Boolean(overrides?.broadcast),
+      isReply: Boolean(overrides?.isReply),
+      tag: overrides?.tag || "",
       shape,
       color,
       badgeLabel: badgeLabel || "",
@@ -897,9 +907,11 @@
     activeOverlayAlert = alertObj || null;
     document.documentElement.style.setProperty("--alert-color", visual.color);
 
-    els.overlaySenderName.textContent = visual.broadcast
-      ? `📢 ${visual.senderName} (a todos)`
-      : visual.senderName;
+    els.overlaySenderName.textContent = visual.isReply
+      ? `👋 ${visual.senderName}`
+      : visual.broadcast
+        ? `📢 ${visual.senderName} (a todos)`
+        : visual.senderName;
     if (visual.badgeLabel) {
       els.overlayBadge.textContent = visual.badgeLabel;
       els.overlayBadge.classList.remove("hidden");
@@ -962,14 +974,15 @@
     }
 
     if (!isTest && document.hidden) {
-      startTitleBlink(visual.senderName, visual.shape, visual.color, visual.message);
+      startTitleBlink(visual.senderName, visual.shape, visual.color, visual.message, visual.isReply);
     }
 
     if (!isTest && config.aggressiveAlert && document.hidden) {
       setTimeout(() => {
         const prefix = visual.badgeLabel ? `${visual.badgeLabel} ` : "";
         const msgSuffix = visual.message ? `\n\n"${visual.message}"` : "";
-        window.alert(`DameBola: ${prefix}${visual.senderName} te solicita!${msgSuffix}`);
+        const actionText = visual.isReply ? "respondio" : "te solicita";
+        window.alert(`DameBola: ${prefix}${visual.senderName} ${actionText}!${msgSuffix}`);
       }, 150);
     }
   }
@@ -1105,7 +1118,18 @@
         });
         triggerAlertVisuals(visual, alertObj, false);
       } else if (msg.type === "reply") {
-        showToast("success", `${msg.fromName}: "${msg.text || "Ya voy!"}"`);
+        const replyText =
+          typeof msg.text === "string" && msg.text.trim()
+            ? msg.text.replace(/\s+/g, " ").trim().slice(0, 160)
+            : "Ya voy!";
+        const fromName = msg.fromName || "Alguien";
+        showToast("success", `${fromName}: "${replyText}"`);
+        const visual = resolveVisual(fromName, msg.fromId, {
+          message: replyText,
+          isReply: true,
+          tag: `damebola-reply-${msg.alertId || Date.now()}`,
+        });
+        triggerAlertVisuals(visual, null, false);
       } else if (msg.type === "mute_status") {
         applyMuteStatus(msg.mutedUntil, msg.reason);
       } else if (msg.type === "room_notice") {

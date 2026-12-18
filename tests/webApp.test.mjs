@@ -111,7 +111,7 @@ function makeFakeElement(id, initialClasses = []) {
   return el;
 }
 
-async function bootWebApp({ initialHistory = [], confirmResult = true } = {}) {
+async function bootWebApp({ initialHistory = [], initialConfig = {}, confirmResult = true, hidden = false } = {}) {
   const html = fs.readFileSync(path.resolve("packages/server/public/index.html"), "utf8");
   const appSource = fs.readFileSync(path.resolve("packages/server/public/app.js"), "utf8");
 
@@ -130,51 +130,85 @@ async function bootWebApp({ initialHistory = [], confirmResult = true } = {}) {
   elements.get("history-range-tabs").querySelectorAll = () => rangeTabs;
 
   const storage = new Map([
-    ["damebola.web.config.v1", JSON.stringify({ id: "u1", name: "Nico", room: "oficina" })],
+    [
+      "damebola.web.config.v1",
+      JSON.stringify({ id: "u1", name: "Nico", room: "oficina", ...initialConfig }),
+    ],
     ["damebola.web.history.v1", JSON.stringify(initialHistory)],
   ]);
 
   const confirmCalls = [];
+  const notifications = [];
+  const intervalCallbacks = [];
   const docListeners = new Map();
+  let lastSocket = null;
 
   class FakeWebSocket {
     static OPEN = 1;
     constructor() {
-      this.readyState = 0;
+      this.readyState = 1;
+      lastSocket = this;
     }
     addEventListener() {}
     send() {}
     close() {}
   }
 
+  class FakeNotification {
+    static permission = "granted";
+    constructor(title, options = {}) {
+      this.title = title;
+      this.options = options;
+      this.closed = false;
+      notifications.push(this);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+
   const windowObj = {
-    location: { search: "", protocol: "http:", host: "127.0.0.1:3000", href: "http://127.0.0.1:3000/" },
-    isSecureContext: false,
+    location: { search: "", protocol: "https:", host: "127.0.0.1:3000", href: "https://127.0.0.1:3000/" },
+    isSecureContext: true,
+    Notification: FakeNotification,
     confirm: (msg) => {
       confirmCalls.push(msg);
       return typeof confirmResult === "function" ? confirmResult(msg) : confirmResult;
     },
     addEventListener: () => {},
+    focus: () => {},
+  };
+
+  const docObj = {
+    hidden,
+    title: "DameBola",
+    documentElement: {
+      style: { setProperty: () => {} },
+    },
+    getElementById: (id) => {
+      const el = elements.get(id);
+      if (!el) throw new Error(`Missing element #${id}`);
+      return el;
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: (tag) => {
+      const el = makeFakeElement(`dyn-${tag}`);
+      if (tag === "canvas") {
+        el.getContext = () => null;
+      }
+      return el;
+    },
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
   };
 
   const sandbox = {
     window: windowObj,
-    document: {
-      hidden: false,
-      title: "DameBola",
-      getElementById: (id) => {
-        const el = elements.get(id);
-        if (!el) throw new Error(`Missing element #${id}`);
-        return el;
-      },
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      createElement: (tag) => makeFakeElement(`dyn-${tag}`),
-      addEventListener: (type, fn) => {
-        if (!docListeners.has(type)) docListeners.set(type, []);
-        docListeners.get(type).push(fn);
-      },
-    },
+    document: docObj,
+    Notification: FakeNotification,
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
       setItem: (k, v) => storage.set(k, String(v)),
@@ -184,7 +218,10 @@ async function bootWebApp({ initialHistory = [], confirmResult = true } = {}) {
     URLSearchParams,
     WebSocket: FakeWebSocket,
     fetch: async () => ({ ok: true, json: async () => ({ authRequired: false }) }),
-    setInterval: () => 0,
+    setInterval: (fn) => {
+      intervalCallbacks.push(fn);
+      return intervalCallbacks.length;
+    },
     clearInterval: () => {},
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -200,9 +237,23 @@ async function bootWebApp({ initialHistory = [], confirmResult = true } = {}) {
     elements.get("history-range-tabs").dispatch("click", { target: tab });
   };
 
+  const receiveWsMessage = (payload) => {
+    assert.ok(lastSocket && typeof lastSocket.onmessage === "function", "WebSocket should be connected");
+    lastSocket.onmessage({ data: JSON.stringify(payload) });
+  };
+
   const getStoredHistory = () => JSON.parse(storage.get("damebola.web.history.v1") || "[]");
 
-  return { elements, confirmCalls, selectRange, getStoredHistory };
+  return {
+    elements,
+    document: docObj,
+    confirmCalls,
+    notifications,
+    intervalCallbacks,
+    selectRange,
+    receiveWsMessage,
+    getStoredHistory,
+  };
 }
 
 test("Clearing history deletes only items matching the active range category", async () => {
@@ -279,4 +330,45 @@ test("Canceling clear history confirmation leaves items untouched", async () => 
     app.getStoredHistory().map((i) => i.id),
     ["h-today"]
   );
+});
+
+test("Receiving a 'Ya voy' reply triggers full alert overlay, buzz, OS notification, and tab blink without polluting history", async () => {
+  const app = await bootWebApp({
+    initialConfig: { buzzEnabled: true, buzzSoundEnabled: false },
+    hidden: true,
+  });
+
+  app.receiveWsMessage({
+    type: "reply",
+    alertId: "a-42",
+    fromId: "peer-2",
+    fromName: "Sofi",
+    text: "Ya voy!",
+    timestamp: Date.now(),
+  });
+
+  // Visual overlay triggered like a Dame Bola alert, without a reply button
+  assert.equal(app.elements.get("alert-overlay").classList.contains("hidden"), false);
+  assert.equal(app.elements.get("overlay-sender-name").textContent, "👋 Sofi");
+  assert.equal(app.elements.get("overlay-message").textContent, "Ya voy!");
+  assert.equal(app.elements.get("overlay-message").classList.contains("hidden"), false);
+  assert.equal(app.elements.get("btn-overlay-reply").classList.contains("hidden"), true);
+
+  // Buzz visuals triggered when enabled
+  assert.equal(app.elements.get("alert-overlay-card").classList.contains("buzzing"), true);
+  assert.equal(app.elements.get("buzz-border").classList.contains("active"), true);
+
+  // OS notification fired with reply info
+  assert.equal(app.notifications.length, 1);
+  assert.equal(app.notifications[0].title, "👋 Sofi respondio");
+  assert.equal(app.notifications[0].options.body, "Ya voy!");
+  assert.equal(app.notifications[0].options.tag, "damebola-reply-a-42");
+
+  // Title blink started while tab is hidden
+  const blinkTick = app.intervalCallbacks[app.intervalCallbacks.length - 1];
+  blinkTick();
+  assert.equal(app.document.title, "👋 Sofi: Ya voy!");
+
+  // Reply does not get added to incoming buzz history
+  assert.deepEqual(app.getStoredHistory(), []);
 });

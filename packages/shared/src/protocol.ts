@@ -29,6 +29,8 @@ export interface PeerBadge {
 
 export interface AlertVisualPayload {
   senderName: string;
+  message?: string;
+  isReply?: boolean;
   durationMs: number;
   shape: AlertShape;
   color: string;
