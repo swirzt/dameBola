@@ -26,8 +26,6 @@ export interface MuteRecord {
 
 const DEFAULT_PROFANITY_WORDS = [
   // Espanol / rioplatense
-  "boludo",
-  "boluda",
   "pelotudo",
   "pelotuda",
   "forro",
@@ -94,7 +92,7 @@ function escapeRegex(str: string): string {
  * Normalizes text for profanity detection:
  * - lowercases & removes diacritics (accents)
  * - decodes common leetspeak substitutions
- * - collapses 3+ repeated characters (e.g. "boludoooo" -> "boludo")
+ * - collapses 3+ repeated characters (e.g. "pelotudoooo" -> "pelotudo")
  */
 export function normalizeForModeration(input: string): string {
   const noAccents = input

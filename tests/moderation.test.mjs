@@ -62,8 +62,12 @@ test("ProfanityDetector catches insults (including accents, leet, stretched) wit
   assert.equal(detector.hasProfanity("Conectate a Teams por favor"), false);
   assert.equal(detector.hasProfanity("Mira Slack, te deje un PR"), false);
   assert.equal(detector.hasProfanity("Sale cafe?"), false);
+  assert.equal(detector.hasProfanity("che boludo atende"), false);
+  assert.equal(detector.hasProfanity("che boluda atende"), false);
+  assert.equal(detector.hasProfanity("dale boludito"), false);
+  assert.equal(detector.hasProfanity("boludoooo"), false);
 
-  assert.equal(detector.hasProfanity("che boludo atende"), true);
+  assert.equal(detector.hasProfanity("che forro atende"), true);
   assert.equal(detector.hasProfanity("P3L0TUD0000"), true);
   assert.equal(detector.hasProfanity("sos un imbécil"), true);
   assert.equal(detector.hasProfanity("dale zapallo"), true);
