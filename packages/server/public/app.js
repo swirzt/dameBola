@@ -1455,10 +1455,43 @@
     }
   }
 
-  function startOfTodayMs() {
-    const d = new Date();
+  const HISTORY_RANGE_META = {
+    today: {
+      clearButtonLabel: "Limpiar hoy",
+      confirmText: "¿Seguro que queres borrar el historial de hoy?",
+      toastText: "Historial de hoy limpiado",
+    },
+    week: {
+      clearButtonLabel: "Limpiar 7 dias",
+      confirmText: "¿Seguro que queres borrar el historial de los ultimos 7 dias?",
+      toastText: "Historial de los ultimos 7 dias limpiado",
+    },
+    all: {
+      clearButtonLabel: "Limpiar todo",
+      confirmText: "¿Seguro que queres borrar todo el historial de notificaciones?",
+      toastText: "Historial limpiado",
+    },
+  };
+
+  function startOfTodayMs(nowMs = Date.now()) {
+    const d = new Date(nowMs);
     d.setHours(0, 0, 0, 0);
     return d.getTime();
+  }
+
+  function getHistoryRangeCutoff(range, nowMs = Date.now()) {
+    if (range === "today") {
+      return startOfTodayMs(nowMs);
+    }
+    if (range === "week") {
+      return nowMs - 7 * 24 * 60 * 60 * 1000;
+    }
+    return null;
+  }
+
+  function isInHistoryRange(item, range, cutoff) {
+    if (range === "all" || cutoff === null) return true;
+    return item.timestamp >= cutoff;
   }
 
   function getTodayCountForPeer(name) {
@@ -1485,14 +1518,12 @@
   }
 
   function renderHistory() {
-    let cutoff = 0;
-    if (historyRange === "today") {
-      cutoff = startOfTodayMs();
-    } else if (historyRange === "week") {
-      cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    }
+    const rangeMeta = HISTORY_RANGE_META[historyRange] || HISTORY_RANGE_META.all;
+    const cutoff = getHistoryRangeCutoff(historyRange);
+    const filtered = historyItems.filter((item) => isInHistoryRange(item, historyRange, cutoff));
 
-    const filtered = historyItems.filter((item) => item.timestamp >= cutoff);
+    els.btnClearHistory.textContent = rangeMeta.clearButtonLabel;
+    els.btnClearHistory.disabled = filtered.length === 0;
     const groupsMap = new Map();
 
     for (const item of filtered) {
@@ -1844,16 +1875,20 @@
   });
 
   els.btnClearHistory.addEventListener("click", () => {
-    if (historyItems.length === 0) return;
-    if (!window.confirm("¿Seguro que queres borrar todo el historial de notificaciones?")) {
+    const range = historyRange;
+    const cutoff = getHistoryRangeCutoff(range);
+    const hasItemsInRange = historyItems.some((item) => isInHistoryRange(item, range, cutoff));
+    if (!hasItemsInRange) return;
+    const rangeMeta = HISTORY_RANGE_META[range] || HISTORY_RANGE_META.all;
+    if (!window.confirm(rangeMeta.confirmText)) {
       return;
     }
-    historyItems = [];
+    historyItems = historyItems.filter((item) => !isInHistoryRange(item, range, cutoff));
     expandedHistoryKeys.clear();
     persistHistory();
     renderHistory();
     renderPeers();
-    showToast("info", "Historial limpiado");
+    showToast("info", rangeMeta.toastText);
   });
 
   els.btnSettings.addEventListener("click", () => {
