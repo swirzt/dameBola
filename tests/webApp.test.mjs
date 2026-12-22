@@ -70,7 +70,16 @@ function makeFakeElement(id, initialClasses = []) {
     checked: false,
     disabled: false,
     textContent: "",
-    innerHTML: "",
+    _innerHTML: "",
+    get innerHTML() {
+      return this._innerHTML;
+    },
+    set innerHTML(val) {
+      this._innerHTML = String(val);
+      if (val === "") {
+        children.length = 0;
+      }
+    },
     className: "",
     style: {},
     dataset: {},
@@ -138,6 +147,7 @@ async function bootWebApp({ initialHistory = [], initialConfig = {}, confirmResu
   ]);
 
   const confirmCalls = [];
+  const sentMessages = [];
   const notifications = [];
   const intervalCallbacks = [];
   const docListeners = new Map();
@@ -150,7 +160,9 @@ async function bootWebApp({ initialHistory = [], initialConfig = {}, confirmResu
       lastSocket = this;
     }
     addEventListener() {}
-    send() {}
+    send(payload) {
+      sentMessages.push(JSON.parse(payload));
+    }
     close() {}
   }
 
@@ -248,6 +260,7 @@ async function bootWebApp({ initialHistory = [], initialConfig = {}, confirmResu
     elements,
     document: docObj,
     confirmCalls,
+    sentMessages,
     notifications,
     intervalCallbacks,
     selectRange,
@@ -371,4 +384,55 @@ test("Receiving a 'Ya voy' reply triggers full alert overlay, buzz, OS notificat
 
   // Reply does not get added to incoming buzz history
   assert.deepEqual(app.getStoredHistory(), []);
+});
+
+test("Muted user in web UI can still vote to ban non-muted peers while buzz actions stay disabled", async () => {
+  const app = await bootWebApp();
+  const futureMute = Date.now() + 5 * 60_000;
+
+  app.receiveWsMessage({
+    type: "peers",
+    room: "oficina",
+    peers: [
+      { id: "u1", name: "Nico", room: "oficina", mutedUntil: futureMute },
+      { id: "p1", name: "Ana", room: "oficina" },
+      { id: "p2", name: "Beto", room: "oficina", mutedUntil: futureMute },
+    ],
+  });
+  app.receiveWsMessage({
+    type: "mute_status",
+    mutedUntil: futureMute,
+    reason: "Ban temporal por reporte de la sala",
+  });
+
+  // Broadcast buttons remain disabled while muted
+  assert.equal(app.elements.get("btn-buzz-all").disabled, true);
+  assert.equal(app.elements.get("btn-buzz-all-msg").disabled, true);
+
+  const peerRows = app.elements.get("peers-list").children;
+  assert.equal(peerRows.length, 2);
+
+  // Ana (not muted): vote-ban button enabled, buzz buttons disabled
+  const anaActions = peerRows[0].children[1].children;
+  const anaVoteBtn = anaActions[1];
+  const anaMsgBtn = anaActions[2];
+  const anaBuzzBtn = anaActions[3];
+  assert.equal(anaVoteBtn.textContent, "🔨");
+  assert.equal(anaVoteBtn.disabled, false);
+  assert.equal(anaMsgBtn.disabled, true);
+  assert.equal(anaBuzzBtn.disabled, true);
+
+  // Beto (already muted): vote-ban button stays disabled
+  const betoActions = peerRows[1].children[1].children;
+  const betoVoteBtn = betoActions[1];
+  assert.equal(betoVoteBtn.textContent, "🔨");
+  assert.equal(betoVoteBtn.disabled, true);
+
+  // Clicking Ana's vote-ban button sends report_mute
+  anaVoteBtn.dispatch("click");
+  assert.equal(app.confirmCalls.length, 1);
+  assert.ok(
+    app.sentMessages.some((m) => m.type === "report_mute" && m.targetId === "p1"),
+    "Expected report_mute message to be sent for non-muted peer"
+  );
 });

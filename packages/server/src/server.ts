@@ -525,19 +525,6 @@ export class DameBolaServer {
         const targetId = typeof data.targetId === "string" ? data.targetId.trim() : "";
         if (!targetId || targetId === client.id) return;
 
-        // Muted users cannot initiate vote bans against others
-        const voterMute = this.moderation.getActiveMute(client.id, client.room, client.name);
-        if (voterMute) {
-          this.send(client.ws, {
-            v: PROTOCOL_VERSION,
-            type: "error",
-            code: "MUTED",
-            message: "No podes votar mientras estas en ban temporal.",
-            mutedUntil: voterMute.mutedUntil,
-          });
-          return;
-        }
-
         const target = this.findClientById(targetId, client.room);
         if (!target) {
           this.send(client.ws, {
@@ -582,6 +569,16 @@ export class DameBolaServer {
           this.broadcastRoomNotice(client.room, {
             level: "warn",
             message: `🔨 ${target.name} fue baneado por 5 min por mayoria (${voteResult.votes}/${voteResult.required}). Solo puede recibir alertas.`,
+            targetId: target.id,
+            votes: voteResult.votes,
+            required: voteResult.required,
+          });
+        } else if (voteResult.alreadyVoted) {
+          this.send(client.ws, {
+            v: PROTOCOL_VERSION,
+            type: "room_notice",
+            level: "info",
+            message: `Ya votaste para banear a ${target.name} (${voteResult.votes}/${voteResult.required} necesarios).`,
             targetId: target.id,
             votes: voteResult.votes,
             required: voteResult.required,

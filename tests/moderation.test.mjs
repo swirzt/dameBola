@@ -200,3 +200,71 @@ test("Server blocks insults, bans sender into read-only mode (can still receive)
     await server.stop();
   }
 });
+
+test("Muted users can still vote to ban others so half+1 remains reachable, without spamming duplicate room notices", async () => {
+  const server = new DameBolaServer({
+    port: 0,
+    host: "127.0.0.1",
+    logger: () => {},
+    moderation: {
+      minBuzzIntervalMs: 100,
+      reportBanDurationMs: 5 * 60_000,
+    },
+  });
+
+  const { port } = await server.start();
+  const url = `ws://127.0.0.1:${port}`;
+
+  const u1 = await connectRawWs(url);
+  const u2 = await connectRawWs(url);
+  const u3 = await connectRawWs(url);
+  const u4 = await connectRawWs(url);
+
+  try {
+    u1.send({ v: 1, type: "join", id: "u1", name: "Ana", room: "oficina" });
+    u2.send({ v: 1, type: "join", id: "u2", name: "Beto", room: "oficina" });
+    u3.send({ v: 1, type: "join", id: "u3", name: "Cami", room: "oficina" });
+    u4.send({ v: 1, type: "join", id: "u4", name: "Dario", room: "oficina" });
+
+    await Promise.all([
+      u1.waitFor((m) => m.type === "peers" && m.peers.length === 4),
+      u2.waitFor((m) => m.type === "peers" && m.peers.length === 4),
+      u3.waitFor((m) => m.type === "peers" && m.peers.length === 4),
+      u4.waitFor((m) => m.type === "peers" && m.peers.length === 4),
+    ]);
+
+    // First ban u4 (3/3 majority in room of 4)
+    u1.send({ v: 1, type: "report_mute", targetId: "u4" });
+    await u1.waitFor((m) => m.type === "room_notice" && m.targetId === "u4" && m.votes === 1);
+    u2.send({ v: 1, type: "report_mute", targetId: "u4" });
+    await u2.waitFor((m) => m.type === "room_notice" && m.targetId === "u4" && m.votes === 2);
+    u3.send({ v: 1, type: "report_mute", targetId: "u4" });
+    const u4Mute = await u4.waitFor((m) => m.type === "mute_status" && m.mutedUntil > Date.now());
+    assert.ok(u4Mute.mutedUntil > Date.now());
+
+    // Now u4 (while banned) votes to ban u3 -> counts as 1/3
+    u4.send({ v: 1, type: "report_mute", targetId: "u3" });
+    const firstVoteNotice = await u1.waitFor(
+      (m) => m.type === "room_notice" && m.targetId === "u3" && m.votes === 1
+    );
+    assert.equal(firstVoteNotice.required, 3);
+
+    // Repeating the same vote notifies only the voter (no room-wide broadcast)
+    u4.send({ v: 1, type: "report_mute", targetId: "u3" });
+    const dupNotice = await u4.waitFor(
+      (m) => m.type === "room_notice" && m.targetId === "u3" && /Ya votaste/i.test(m.message)
+    );
+    assert.equal(dupNotice.votes, 1);
+    assert.equal(dupNotice.required, 3);
+
+    // u1 and u2 also vote to ban u3 -> reaches 3/3 (half+1) and bans u3!
+    u1.send({ v: 1, type: "report_mute", targetId: "u3" });
+    await u1.waitFor((m) => m.type === "room_notice" && m.targetId === "u3" && m.votes === 2);
+    u2.send({ v: 1, type: "report_mute", targetId: "u3" });
+    const u3Mute = await u3.waitFor((m) => m.type === "mute_status" && m.mutedUntil > Date.now());
+    assert.ok(u3Mute.mutedUntil > Date.now());
+  } finally {
+    await Promise.all([u1.close(), u2.close(), u3.close(), u4.close()]);
+    await server.stop();
+  }
+});

@@ -1429,7 +1429,7 @@
         ? `${peer.name} ya esta baneado temporalmente`
         : `Votar ban temporal de 5 min para ${peer.name} (mitad + 1)`;
       voteBanBtn.textContent = "🔨";
-      voteBanBtn.disabled = selfMuted || peerIsMuted;
+      voteBanBtn.disabled = peerIsMuted;
       voteBanBtn.addEventListener("click", () => {
         if (!window.confirm(`¿Votar para banear a ${peer.name} por 5 minutos (solo lectura)?`)) {
           return;
